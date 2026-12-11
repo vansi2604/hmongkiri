@@ -1,0 +1,25 @@
+# Operating System files
+.DS_Store
+Thumbs.db
+
+# IDE & Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Local workspace runtime
+.github/modernize/
+
+# Internal docs, AI guides & personal notes
+backend/docs/
+frontend/docs-BE/
+frontend/nextjs-docs/
+backend/FRONTEND_API_GUIDE.md
+backend/Structure.md
+frontend/AGENTS.md
+frontend/coding-guidelines.md
+
+# Alternative JS lockfile (project uses bun.lock)
+package-lock.json
