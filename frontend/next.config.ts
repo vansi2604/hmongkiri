@@ -29,8 +29,11 @@ try {
   console.warn("Could not copy logo:", e);
 }
 
-// Trích xuất hostname từ biến môi trường NEXT_PUBLIC_BASE_URL
-const backendUrl = process.env.NEXT_PUBLIC_BASE_URL;
+// Trích xuất hostname từ biến môi trường NEXT_PUBLIC_BASE_URL / INTERNAL_API_URL
+const backendUrls = [
+  process.env.NEXT_PUBLIC_BASE_URL,
+  process.env.INTERNAL_API_URL,
+].filter((u): u is string => Boolean(u));
 const remotePatterns: Array<{
   protocol: "http" | "https";
   hostname: string;
@@ -60,11 +63,15 @@ const remotePatterns: Array<{
   },
 ];
 
-if (backendUrl) {
+for (const candidateUrl of backendUrls) {
   try {
-    const parsed = new URL(backendUrl);
+    const parsed = new URL(candidateUrl);
     const protocol = parsed.protocol.replace(":", "") as "http" | "https";
-    if (parsed.hostname && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") {
+    if (
+      parsed.hostname &&
+      parsed.hostname !== "127.0.0.1" &&
+      parsed.hostname !== "localhost"
+    ) {
       remotePatterns.push({
         protocol,
         hostname: parsed.hostname,
@@ -78,6 +85,7 @@ if (backendUrl) {
 }
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   experimental: {
     agentFeedback: true,
   },

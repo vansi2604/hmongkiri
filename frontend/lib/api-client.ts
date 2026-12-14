@@ -1,8 +1,24 @@
 import type { TokenResponse } from '@/types/api';
 
+const normalizeApiUrl = (rawUrl: string): string => {
+  const cleaned = rawUrl.trim().replace(/\/+$/, '');
+  return cleaned.endsWith('/api/v1') ? cleaned : `${cleaned}/api/v1`;
+};
+
 const getBaseApiUrl = (): string => {
-  const envUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api/v1').trim().replace(/\/+$/, '');
-  return envUrl.endsWith('/api/v1') ? envUrl : `${envUrl}/api/v1`;
+  const envUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api/v1';
+  return normalizeApiUrl(envUrl);
+};
+
+/**
+ * Dùng INTERNAL_API_URL (ví dụ http://backend:8000/api/v1) khi SSR chạy trong Docker,
+ * còn trên trình duyệt luôn dùng NEXT_PUBLIC_API_URL.
+ */
+const getRequestApiBaseUrl = (): string => {
+  if (typeof window === 'undefined' && process.env.INTERNAL_API_URL) {
+    return normalizeApiUrl(process.env.INTERNAL_API_URL);
+  }
+  return API_BASE_URL;
 };
 
 const getBackendServerUrl = (): string => {
@@ -106,8 +122,9 @@ async function baseFetch<T>(
   options: RequestOptions = {}
 ): Promise<ApiResponse<T>> {
   // 1. Chuẩn bị full URL và query params
+  const requestBaseUrl = getRequestApiBaseUrl();
   const fullUrl = new URL(
-    url.startsWith('http') ? url : `${API_BASE_URL}${url.startsWith('/') ? url : `/${url}`}`
+    url.startsWith('http') ? url : `${requestBaseUrl}${url.startsWith('/') ? url : `/${url}`}`
   );
 
   if (options.params) {

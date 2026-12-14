@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+.git/
+.gitignore
+.env
+.env.*
+*.log
+docs-BE/
+nextjs-docs/
+AGENTS.md
+coding-guidelines.md

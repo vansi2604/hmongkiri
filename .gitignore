@@ -23,3 +23,7 @@ frontend/coding-guidelines.md
 
 # Alternative JS lockfile (project uses bun.lock)
 package-lock.json
+
+# Production secrets
+.env.prod
+

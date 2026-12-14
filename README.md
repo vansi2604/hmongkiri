@@ -27,6 +27,14 @@ npm run dev
 - Website bán hàng: http://localhost:3000
 - Trang quản trị: http://localhost:3000/dashboard_control
 
+## Triển khai Docker (Production)
+```bash
+cp .env.prod.example .env.prod
+# Chỉnh SECRET_KEY, mật khẩu admin/staff trong .env.prod
+docker compose --env-file .env.prod up -d --build
+```
+- Mặc định chạy qua Nginx cổng `80`, PostgreSQL (`db: hmongkiri`, `user: kiri`) và Redis.
+
 ## Tài liệu chi tiết
 - Hướng dẫn & cấu trúc Backend: [backend/README.md](backend/README.md)
 - Đặc tả API cho các module: [backend/docs/README.md](backend/docs/README.md)

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+hmong_fashion.db
+*.db
+*.sqlite*
+uploads/
+docs/
+tests/
+.git/
+.gitignore
