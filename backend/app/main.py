@@ -59,7 +59,7 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         version="0.1.0",
-        description="RESTful Backend API cho nền tảng H'Mông Fashion (Feature-based architecture)",
+        description="RESTful Backend API cho nền tảng HmongKiri (Feature-based architecture)",
         docs_url="/docs",
         redoc_url="/redoc",
         lifespan=lifespan,

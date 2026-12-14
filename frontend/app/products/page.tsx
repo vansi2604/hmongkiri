@@ -7,7 +7,7 @@ import { productService } from "@/services/product.service";
 import type { Product } from "@/types/product";
 
 export const metadata: Metadata = {
-  title: "Tất Cả Sản Phẩm | HMONG.MALL",
+  title: "Tất Cả Sản Phẩm | HMONGKIRI",
   description: "Khám phá hàng trăm mẫu trang phục Hmong cách tân, áo khoác thổ cẩm, khăn batik sáp ong và trang sức bạc Sa Pa.",
 };
 

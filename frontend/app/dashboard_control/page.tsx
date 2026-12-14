@@ -23,7 +23,7 @@ export default function DashboardControlPage() {
   const { user, isAuthenticated, isLoading, isStaffOrAdmin } = useAuth();
   const [selectedFilter, setSelectedFilter] = useState<string>("ALL");
 
-  // Danh mục tất cả các ô tính năng con trong hệ sinh thái HMONG.CONTROL
+  // Danh mục tất cả các ô tính năng con trong hệ sinh thái HMONGKIRI.CONTROL
   const featureCards: DashboardFeatureCard[] = [
     {
       id: "orders",
@@ -296,7 +296,7 @@ export default function DashboardControlPage() {
             </h1>
             <p className="text-xs sm:text-sm text-stone-300 max-w-2xl leading-relaxed">
               Chào mừng {user?.username ? <strong className="text-amber-400">@{user.username}</strong> : "bạn"} trở lại trung tâm vận hành{" "}
-              <strong className="text-white">HMONG.CONTROL</strong>. Quản trị đơn hàng may đo, kho sản phẩm thổ cẩm và tệp đa phương tiện.
+              <strong className="text-white">HMONGKIRI.CONTROL</strong>. Quản trị đơn hàng may đo, kho sản phẩm thổ cẩm và tệp đa phương tiện.
             </p>
           </div>
 
@@ -616,7 +616,7 @@ export default function DashboardControlPage() {
         <div className="flex items-center gap-2">
           <span>🌿</span>
           <span>
-            <strong>HMONG.MALL Backoffice Hub</strong> • Đồng bộ dữ liệu với FastAPI REST Backend tại{" "}
+            <strong>HMONGKIRI Backoffice Hub</strong> • Đồng bộ dữ liệu với FastAPI REST Backend tại{" "}
             <code className="bg-stone-300/80 px-1.5 py-0.5 rounded-md font-mono text-[11px] text-stone-800">
               http://127.0.0.1:8000/api/v1
             </code>

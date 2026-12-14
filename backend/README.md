@@ -1,4 +1,4 @@
-# Hmong Fashion (H'Mông May) Backend API
+# HmongKiri Backend API
 
 Hệ thống RESTful Backend API xây dựng theo **Kiến trúc Feature-based (Module hóa theo nghiệp vụ)** trên nền tảng **FastAPI**, **SQLAlchemy 2.0**, và **Python 3.12+**.
 
@@ -126,5 +126,5 @@ Hệ thống tự động khởi tạo sẵn các tài khoản sau khi khởi đ
 
 | Vai trò | Username | Mật khẩu mặc định | Email | Quyền hạn |
 | :--- | :--- | :--- | :--- | :--- |
-| **Quản trị viên (Admin)** | `admin` | `Admin@123456` | `admin@hmongfashion.com` | `ROLE_ADMIN` (Toàn quyền hệ thống, quản trị user) |
-| **Nhân viên 1 (Staff)** | `nhanvien1` | `Staff@123456` | `nhanvien1@hmongfashion.com` | `ROLE_STAFF` (Xử lý đơn hàng, may đo, sản phẩm) |
+| **Quản trị viên (Admin)** | `admin` | `Admin@123456` | `admin@hmongkiri.com` | `ROLE_ADMIN` (Toàn quyền hệ thống, quản trị user) |
+| **Nhân viên 1 (Staff)** | `nhanvien1` | `Staff@123456` | `nhanvien1@hmongkiri.com` | `ROLE_STAFF` (Xử lý đơn hàng, may đo, sản phẩm) |

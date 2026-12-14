@@ -16,7 +16,7 @@ interface ErrorProps {
 export default function Error({ error, reset }: ErrorProps) {
   useEffect(() => {
     // Ghi nhận lỗi chẩn đoán cho đội ngũ phát triển / giám sát
-    console.error("HMONG.MALL Route Error Boundary:", error);
+    console.error("HMONGKIRI Route Error Boundary:", error);
   }, [error]);
 
   return (

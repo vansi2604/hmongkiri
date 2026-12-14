@@ -73,41 +73,43 @@ export default function DashboardCustomersPage() {
       </div>
 
       <div className="bg-white rounded-3xl border border-stone-200/90 shadow-xs overflow-hidden">
-        <table className="w-full text-left border-collapse text-xs">
-          <thead>
-            <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 uppercase text-[10px] tracking-wider font-bold">
-              <th className="py-3 px-4">Khách Hàng</th>
-              <th className="py-3 px-4">Số Điện Thoại</th>
-              <th className="py-3 px-4">Địa Chỉ</th>
-              <th className="py-3 px-4">Đơn Đã Mua</th>
-              <th className="py-3 px-4">Tổng Chi Tiêu</th>
-              <th className="py-3 px-4">Phân Hạng</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-stone-100">
-            {customers.map((c) => (
-              <tr key={c.id} className="hover:bg-amber-50/30 transition-colors">
-                <td className="py-3.5 px-4 font-bold text-stone-900">
-                  {c.name}
-                  <span className="block text-[11px] font-normal text-stone-400">{c.email}</span>
-                </td>
-                <td className="py-3.5 px-4 text-stone-700">{c.phone}</td>
-                <td className="py-3.5 px-4 text-stone-600">{c.address}</td>
-                <td className="py-3.5 px-4 font-semibold text-stone-800">{c.orderCount} đơn</td>
-                <td className="py-3.5 px-4 font-bold text-amber-900">
-                  {formatVND(c.totalSpent)}
-                </td>
-                <td className="py-3.5 px-4">
-                  <span
-                    className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${c.tierColor}`}
-                  >
-                    {c.tier}
-                  </span>
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 uppercase text-[10px] tracking-wider font-bold">
+                <th className="py-3 px-4 whitespace-nowrap">Khách Hàng</th>
+                <th className="py-3 px-4 whitespace-nowrap">Số Điện Thoại</th>
+                <th className="py-3 px-4 whitespace-nowrap">Địa Chỉ</th>
+                <th className="py-3 px-4 whitespace-nowrap">Đơn Đã Mua</th>
+                <th className="py-3 px-4 whitespace-nowrap">Tổng Chi Tiêu</th>
+                <th className="py-3 px-4 whitespace-nowrap">Phân Hạng</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {customers.map((c) => (
+                <tr key={c.id} className="hover:bg-amber-50/30 transition-colors">
+                  <td className="py-3.5 px-4 font-bold text-stone-900 whitespace-nowrap">
+                    {c.name}
+                    <span className="block text-[11px] font-normal text-stone-400">{c.email}</span>
+                  </td>
+                  <td className="py-3.5 px-4 text-stone-700 whitespace-nowrap">{c.phone}</td>
+                  <td className="py-3.5 px-4 text-stone-600 min-w-[160px]">{c.address}</td>
+                  <td className="py-3.5 px-4 font-semibold text-stone-800 whitespace-nowrap">{c.orderCount} đơn</td>
+                  <td className="py-3.5 px-4 font-bold text-amber-900 whitespace-nowrap">
+                    {formatVND(c.totalSpent)}
+                  </td>
+                  <td className="py-3.5 px-4 whitespace-nowrap">
+                    <span
+                      className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${c.tierColor}`}
+                    >
+                      {c.tier}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </main>
   );

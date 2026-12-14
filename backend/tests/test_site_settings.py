@@ -175,7 +175,7 @@ def test_site_settings_crud_lifecycle(settings_client):
         headers=admin_headers,
         json={
             "setting_key": "  store_name  ",
-            "setting_value": "HMONG.MALL",
+            "setting_value": "HMONGKIRI",
             "setting_type": "STRING",
             "description": "Tên hiển thị cửa hàng",
         },
@@ -183,7 +183,7 @@ def test_site_settings_crud_lifecycle(settings_client):
     assert res_create.status_code == 201
     created = res_create.json()
     assert created["setting_key"] == "store_name"
-    assert created["setting_value"] == "HMONG.MALL"
+    assert created["setting_value"] == "HMONGKIRI"
     assert created["setting_type"] == "STRING"
     assert created["description"] == "Tên hiển thị cửa hàng"
     assert created["updated_at"] is not None
@@ -253,12 +253,12 @@ def test_site_settings_crud_lifecycle(settings_client):
         f"/api/v1/site-settings/{setting_id}",
         headers=admin_headers,
         json={
-            "setting_value": "HMONG.MALL Official",
+            "setting_value": "HMONGKIRI Official",
             "description": "Tên chính thức",
         },
     )
     assert res_put.status_code == 200
-    assert res_put.json()["setting_value"] == "HMONG.MALL Official"
+    assert res_put.json()["setting_value"] == "HMONGKIRI Official"
     assert res_put.json()["description"] == "Tên chính thức"
     assert res_put.json()["setting_type"] == "STRING"
 
@@ -371,7 +371,7 @@ def test_site_settings_bulk_upsert_and_public_read(settings_client):
                 },
                 {
                     "setting_key": "storeName",
-                    "setting_value": "HMONG.MALL",
+                    "setting_value": "HMONGKIRI",
                     "setting_type": "STRING",
                 },
             ]
@@ -389,7 +389,7 @@ def test_site_settings_bulk_upsert_and_public_read(settings_client):
     assert public_map["maintenanceMode"] is False
     assert public_map["maxItems"] == 12
     assert public_map["extraConfig"] == {"banner": "tet"}
-    assert public_map["storeName"] == "HMONG.MALL"
+    assert public_map["storeName"] == "HMONGKIRI"
     assert "secret_webhook_token" not in public_map
 
     # 5. Public endpoint does NOT allow mutations

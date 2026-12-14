@@ -92,13 +92,13 @@ export function BrandLogo({
   );
 
   const textContent = showText && (
-    <div className="flex flex-col">
+    <div className="flex flex-col min-w-0">
       {variant === "admin" ? (
         <>
-          <span className="font-serif text-sm sm:text-base font-black tracking-wider text-white uppercase leading-none">
-            HMONG<span className="text-amber-400">.CONTROL</span>
+          <span className="font-serif text-xs sm:text-base font-black tracking-wider text-white uppercase leading-none truncate">
+            HMONGKIRI<span className="text-amber-400">.CONTROL</span>
           </span>
-          <span className="text-[9px] tracking-widest text-stone-400 uppercase font-semibold mt-0.5 truncate max-w-44">
+          <span className="text-[9px] tracking-widest text-stone-400 uppercase font-semibold mt-0.5 truncate max-w-36 sm:max-w-44">
             {websiteName} • Quản Trị
           </span>
         </>
@@ -137,7 +137,11 @@ export function BrandLogo({
   );
 
   const content = (
-    <div className={`flex items-center gap-2.5 sm:gap-3 flex-shrink-0 ${className}`}>
+    <div
+      className={`flex items-center gap-2 sm:gap-3 ${
+        variant === "admin" ? "min-w-0" : "flex-shrink-0"
+      } ${className}`}
+    >
       {logoImage}
       {textContent}
     </div>
@@ -145,7 +149,7 @@ export function BrandLogo({
 
   if (href) {
     return (
-      <Link href={href} className="group focus:outline-none inline-flex">
+      <Link href={href} className="group focus:outline-none inline-flex min-w-0 max-w-full">
         {content}
       </Link>
     );

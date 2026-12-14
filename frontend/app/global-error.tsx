@@ -14,7 +14,7 @@ interface GlobalErrorProps {
  */
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
   useEffect(() => {
-    console.error("HMONG.MALL Critical Global Error:", error);
+    console.error("HMONGKIRI Critical Global Error:", error);
   }, [error]);
 
   return (
@@ -82,7 +82,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
               margin: "0 0 24px 0",
             }}
           >
-            Giao diện gốc của hệ thống HMONG.MALL gặp sự cố không thể tự phục hồi.
+            Giao diện gốc của hệ thống HMONGKIRI gặp sự cố không thể tự phục hồi.
             Vui lòng thử kích hoạt lại hoặc tải lại toàn bộ trình duyệt.
           </p>
 

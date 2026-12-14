@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "404 - Không Tìm Thấy Trang | HMONG.MALL",
+  title: "404 - Không Tìm Thấy Trang | HMONGKIRI",
   description:
     "Trang phục thổ cẩm hoặc liên kết bạn đang tìm kiếm không tồn tại hoặc đã được chuyển sang địa chỉ mới.",
 };

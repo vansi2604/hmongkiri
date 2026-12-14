@@ -83,7 +83,7 @@ export function BrandingSection({
           type="text"
           value={draftSettings.websiteName}
           onChange={(e) => onChangeField("websiteName", e.target.value)}
-          placeholder="Ví dụ: HMONG.MALL"
+          placeholder="Ví dụ: HMONGKIRI"
           className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-amber-700"
         />
         <p className="text-[11px] text-stone-500">

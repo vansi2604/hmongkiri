@@ -1,5 +1,5 @@
 /**
- * H'Mông Fashion - TypeScript Types & Interfaces cho Module Sản phẩm & Phụ kiện
+ * HmongKiri - TypeScript Types & Interfaces cho Module Sản phẩm & Phụ kiện
  * Căn cứ trực tiếp từ docs/FE_SPECS_PRODUCTS.md
  */
 

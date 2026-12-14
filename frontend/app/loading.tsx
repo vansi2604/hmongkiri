@@ -4,7 +4,7 @@ import React from "react";
  * Loading fallback cho toàn bộ route cấp root trong App Router.
  * Tự động kích hoạt khi chuyển trang hoặc nạp dữ liệu Server Component.
  * Thiết kế giao diện khung xương (Skeleton) ăn khớp hoàn hảo với màu sắc
- * nhận diện thương hiệu HMONG.MALL (chàm Hmong Indigo và vàng hổ phách Amber).
+ * nhận diện thương hiệu HMONGKIRI (chàm Hmong Indigo và vàng hổ phách Amber).
  */
 export default function Loading() {
   return (
@@ -72,7 +72,7 @@ export default function Loading() {
         {/* 5. Gợi ý trạng thái dệt vải / nạp dữ liệu */}
         <div className="text-center py-4 text-xs text-stone-600 flex items-center justify-center gap-2">
           <span className="inline-block w-2 h-2 rounded-full bg-amber-600 animate-ping" />
-          <span>Đang nạp dữ liệu trang phục & hoa văn thổ cẩm HMONG.MALL...</span>
+          <span>Đang nạp dữ liệu trang phục & hoa văn thổ cẩm HMONGKIRI...</span>
         </div>
       </div>
     </div>

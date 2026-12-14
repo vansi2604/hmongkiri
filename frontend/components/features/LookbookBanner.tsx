@@ -12,7 +12,7 @@ export function LookbookBanner() {
             <div className="aspect-4/3 rounded-2xl overflow-hidden shadow-2xl relative">
               <Image
                 src="https://images.unsplash.com/photo-1509631179647-0177331693ae?auto=format&fit=crop&w=1200&q=80"
-                alt="Lookbook HMONG Fashion 2026"
+                alt="Lookbook HmongKiri 2026"
                 fill
                 sizes="(max-width: 1024px) 100vw, 60vw"
                 className="object-cover"

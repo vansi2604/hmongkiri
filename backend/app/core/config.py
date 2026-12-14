@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     # ==============================================================================
     # 1. THÔNG TIN ỨNG DỤNG & MÁY CHỦ (Application & Server)
     # ==============================================================================
-    app_name: str = Field(default="Hmong Fashion API", description="Tên ứng dụng backend")
+    app_name: str = Field(default="HmongKiri API", description="Tên ứng dụng backend")
     app_env: str = Field(default="development", description="Môi trường chạy: development, staging, production")
     debug: bool = Field(default=True, description="Chế độ gỡ lỗi (chi tiết lỗi traceback)")
     host: str = Field(default="0.0.0.0", description="Địa chỉ IP lắng nghe")
@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     # 5. BẢO MẬT & JWT TOKEN (Security & JWT Authentication)
     # ==============================================================================
     secret_key: str = Field(
-        default="supersecretkeychangethisinproduction_hmong_fashion_2026",
+        default="supersecretkeychangethisinproduction_hmongkiri_2026",
         description="Khóa bí mật ký JWT token (phải đổi bằng chuỗi ngẫu nhiên mạnh trên production)",
     )
     algorithm: str = Field(default="HS256", description="Thuật toán mã hóa JWT")
@@ -70,12 +70,12 @@ class Settings(BaseSettings):
     # ==============================================================================
     admin_username: str = Field(default="admin", description="Username tài khoản Quản trị viên")
     admin_password: str = Field(default="Admin@123456", description="Mật khẩu tài khoản Quản trị viên")
-    admin_email: str = Field(default="admin@hmongfashion.com", description="Email Quản trị viên")
+    admin_email: str = Field(default="admin@hmongkiri.com", description="Email Quản trị viên")
     admin_phone: str = Field(default="0900000001", description="Số điện thoại Quản trị viên")
 
     staff_username: str = Field(default="nhanvien1", description="Username tài khoản Nhân viên vận hành")
     staff_password: str = Field(default="Staff@123456", description="Mật khẩu tài khoản Nhân viên vận hành")
-    staff_email: str = Field(default="nhanvien1@hmongfashion.com", description="Email Nhân viên vận hành")
+    staff_email: str = Field(default="nhanvien1@hmongkiri.com", description="Email Nhân viên vận hành")
     staff_phone: str = Field(default="0900000002", description="Số điện thoại Nhân viên vận hành")
 
     # ==============================================================================
@@ -106,7 +106,7 @@ class Settings(BaseSettings):
     smtp_port: int = Field(default=587, description="Cổng máy chủ SMTP (587 TLS, 465 SSL)")
     smtp_user: Optional[str] = Field(default=None, description="Tài khoản email gửi tin")
     smtp_password: Optional[str] = Field(default=None, description="Mật khẩu ứng dụng SMTP")
-    email_from: str = Field(default="no-reply@hmongfashion.com", description="Email người gửi hiển thị")
+    email_from: str = Field(default="no-reply@hmongkiri.com", description="Email người gửi hiển thị")
 
     @field_validator("cors_origins", mode="before")
     @classmethod

@@ -132,7 +132,7 @@ function LoginForm() {
 
       <div className="mt-8 pt-6 border-t border-stone-100 text-center">
         <p className="text-xs text-stone-500">
-          Chưa có tài khoản H&apos;Mông Fashion?{" "}
+          Chưa có tài khoản HmongKiri?{" "}
           <Link
             href={`/register?redirect=${encodeURIComponent(redirectUrl)}`}
             className="text-amber-800 hover:text-amber-900 font-bold underline underline-offset-2"

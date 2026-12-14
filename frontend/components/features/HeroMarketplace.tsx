@@ -162,7 +162,7 @@ function HeroVideoBanner({
         <>
           <iframe
             src={embedUrl}
-            title={`${websiteName || "HMONG.MALL"} Video Banner`}
+            title={`${websiteName || "HMONGKIRI"} Video Banner`}
             allow="autoplay; encrypted-media; picture-in-picture"
             allowFullScreen
             className="w-full h-full border-0"
@@ -179,7 +179,7 @@ function HeroVideoBanner({
         <>
           <Image
             src={fallbackBannerUrl}
-            alt={websiteName || "HMONG.MALL"}
+            alt={websiteName || "HMONGKIRI"}
             fill
             priority
             unoptimized
@@ -319,18 +319,18 @@ export function HeroMarketplace() {
           <HeroSlideBanner
             slides={slideUrls}
             intervalMs={settings.homepageSlideIntervalMs}
-            altPrefix={settings.websiteName || "HMONG.MALL"}
+            altPrefix={settings.websiteName || "HMONGKIRI"}
           />
         ) : bannerMode === "video" ? (
           <HeroVideoBanner
             videoUrl={settings.homepageVideoUrl}
             fallbackBannerUrl={classicBannerUrl}
-            websiteName={settings.websiteName || "HMONG.MALL"}
+            websiteName={settings.websiteName || "HMONGKIRI"}
           />
         ) : bannerMode === "classic" ? (
           <ClassicHeroBannerGrid
             bannerUrl={classicBannerUrl}
-            websiteName={settings.websiteName || "HMONG.MALL"}
+            websiteName={settings.websiteName || "HMONGKIRI"}
           />
         ) : null}
 

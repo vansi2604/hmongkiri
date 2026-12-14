@@ -1,5 +1,5 @@
 /**
- * H'Mông Fashion - Định nghĩa TypeScript cho Phân hệ Quản lý File Tập Trung (Media Management)
+ * HmongKiri - Định nghĩa TypeScript cho Phân hệ Quản lý File Tập Trung (Media Management)
  * Khớp chuẩn 100% với đặc tả kỹ thuật backend: medial-module-be-des.md
  */
 

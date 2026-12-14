@@ -40,7 +40,7 @@ export function BusinessInfoSection({
             )}
           </div>
           <p className="text-xs text-stone-500">
-            Cấu hình thông tin sàn Hmong.Mall và tài khoản ngân hàng nhận tiền cọc may đo
+            Cấu hình thông tin sàn HmongKiri và tài khoản ngân hàng nhận tiền cọc may đo
           </p>
         </div>
       </div>

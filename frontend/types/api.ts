@@ -1,5 +1,5 @@
 /**
- * H'Mông Fashion - TypeScript Interfaces chuẩn hóa kết nối Backend FastAPI
+ * HmongKiri - TypeScript Interfaces chuẩn hóa kết nối Backend FastAPI
  * Tham chiếu trực tiếp từ FRONTEND_API_GUIDE.md
  */
 

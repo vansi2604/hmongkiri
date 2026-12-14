@@ -16,25 +16,25 @@ export const SOCIAL_FIELDS: SocialFieldConfig[] = [
   {
     key: "facebook",
     label: "Facebook",
-    placeholder: "https://facebook.com/hmongmall",
+    placeholder: "https://facebook.com/hmongkiri",
     badge: "FB",
   },
   {
     key: "instagram",
     label: "Instagram",
-    placeholder: "https://instagram.com/hmongmall",
+    placeholder: "https://instagram.com/hmongkiri",
     badge: "IG",
   },
   {
     key: "tiktok",
     label: "TikTok",
-    placeholder: "https://tiktok.com/@hmongmall",
+    placeholder: "https://tiktok.com/@hmongkiri",
     badge: "TT",
   },
   {
     key: "youtube",
     label: "YouTube",
-    placeholder: "https://youtube.com/@hmongmall",
+    placeholder: "https://youtube.com/@hmongkiri",
     badge: "YT",
   },
   {
@@ -112,7 +112,7 @@ export const BUSINESS_FIELDS: BusinessFieldConfig[] = [
   {
     key: "storeName",
     label: "Tên sàn thương mại",
-    placeholder: "HMONG.MALL - Sàn Thời Trang & Thủ Công Hmong",
+    placeholder: "HMONGKIRI - Sàn Thời Trang & Thủ Công Hmong",
   },
   {
     key: "hotline",

@@ -75,7 +75,7 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
                 />
                 <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
                   <span className="bg-rose-700 text-white text-[11px] font-bold px-2 py-0.5 rounded-sm uppercase tracking-wider shadow-xs">
-                    HMONG.MALL
+                    HMONGKIRI
                   </span>
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shadow-2xs ${

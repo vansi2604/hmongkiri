@@ -1,5 +1,5 @@
 /**
- * H'Mông Fashion - TypeScript Types & Interfaces cho Module Danh mục sản phẩm
+ * HmongKiri - TypeScript Types & Interfaces cho Module Danh mục sản phẩm
  */
 
 export interface CategoryBrief {
