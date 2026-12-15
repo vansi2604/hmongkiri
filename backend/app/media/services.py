@@ -3,14 +3,12 @@ import json
 import logging
 import os
 import re
-import threading
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import BackgroundTasks, Request, UploadFile
+from fastapi import BackgroundTasks, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -21,13 +19,11 @@ from app.categories.models import ProductCategory
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.exceptions import (
-    AppException,
     BadRequestException,
     ConflictException,
     ForbiddenException,
     NotFoundException,
 )
-from app.core.redis import get_redis
 from app.media.models import MediaFile
 from app.media.schemas import MediaFolder, MediaStorageStats, MediaType, MediaUpdate
 from app.media.storage import LocalStorageBackend
@@ -59,19 +55,11 @@ PRIVATE_STORAGE_FOLDERS = [
 
 ALL_STORAGE_FOLDERS = PUBLIC_STORAGE_FOLDERS + PRIVATE_STORAGE_FOLDERS
 
-# Các thư mục không yêu cầu quyền Admin/Staff (cấm SVG, giới hạn dung lượng chặt hơn)
-NON_ADMIN_UPLOAD_FOLDERS = {
-    MediaFolder.TAILORS.value,
-    MediaFolder.AVATARS.value,
-    MediaFolder.PAYMENT_PROOFS.value,
-}
-
 ALLOWED_RASTER_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 ALLOWED_IMAGE_EXTENSIONS = ALLOWED_RASTER_IMAGE_EXTENSIONS | {".svg"}
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv"}
 
 MAX_IMAGE_SIZE = settings.max_image_size_mb * 1024 * 1024
-MAX_PUBLIC_IMAGE_SIZE = settings.max_public_image_size_mb * 1024 * 1024
 MAX_VIDEO_SIZE = settings.max_video_size_mb * 1024 * 1024
 
 storage_backend = LocalStorageBackend(
@@ -97,10 +85,6 @@ _EXPECTED_PILLOW_FORMATS: Dict[str, set[str]] = {
 
 _SANITIZABLE_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
-# Bộ nhớ đệm fallback cho rate limit khi Redis không khả dụng
-_rate_limit_lock = threading.Lock()
-_rate_limit_memory: Dict[str, List[float]] = {}
-
 _SVG_DANGEROUS_PATTERN = re.compile(
     r"(<\s*script\b|<\s*foreignObject\b|javascript:|vbscript:|data\s*:\s*text/html|\bon[a-z]+\s*=)",
     re.IGNORECASE,
@@ -115,8 +99,6 @@ def ensure_storage_hierarchy() -> str:
 
 def _resolve_media_type_and_limit(ext: str, folder_clean: str) -> Tuple[str, int]:
     """Xác định loại media và giới hạn kích thước tối đa trước khi ghi tệp."""
-    is_non_admin_folder = folder_clean in NON_ADMIN_UPLOAD_FOLDERS
-
     if folder_clean == MediaFolder.VIDEOS_PRODUCTS.value:
         if ext in ALLOWED_VIDEO_EXTENSIONS:
             return MediaType.VIDEO.value, MAX_VIDEO_SIZE
@@ -125,16 +107,7 @@ def _resolve_media_type_and_limit(ext: str, folder_clean: str) -> Tuple[str, int
             error_code="UNSUPPORTED_MEDIA_TYPE",
         )
 
-    if ext in ALLOWED_RASTER_IMAGE_EXTENSIONS:
-        max_bytes = MAX_PUBLIC_IMAGE_SIZE if is_non_admin_folder else MAX_IMAGE_SIZE
-        return MediaType.IMAGE.value, max_bytes
-
-    if ext == ".svg":
-        if is_non_admin_folder:
-            raise BadRequestException(
-                message="Định dạng SVG chỉ được phép tải lên bởi Quản trị viên hoặc Nhân viên.",
-                error_code="UNSUPPORTED_MEDIA_TYPE",
-            )
+    if ext in ALLOWED_IMAGE_EXTENSIONS:
         return MediaType.IMAGE.value, MAX_IMAGE_SIZE
 
     if ext in ALLOWED_VIDEO_EXTENSIONS:
@@ -143,9 +116,7 @@ def _resolve_media_type_and_limit(ext: str, folder_clean: str) -> Tuple[str, int
             error_code="UNSUPPORTED_MEDIA_TYPE",
         )
 
-    allowed = sorted(
-        list(ALLOWED_RASTER_IMAGE_EXTENSIONS if is_non_admin_folder else (ALLOWED_IMAGE_EXTENSIONS | ALLOWED_VIDEO_EXTENSIONS))
-    )
+    allowed = sorted(list(ALLOWED_IMAGE_EXTENSIONS))
     raise BadRequestException(
         message=f"Định dạng tệp '{ext}' không được hỗ trợ. Các định dạng cho phép: {', '.join(allowed)}",
         error_code="UNSUPPORTED_MEDIA_TYPE",
@@ -379,63 +350,6 @@ def generate_product_image_variants(media_id: int, bind: Any = None) -> None:
         logger.warning("Không thể tạo biến thể WebP cho media_id=%s: %s", media_id, exc)
     finally:
         db.close()
-
-
-def enforce_upload_rate_limit(
-    request: Request,
-    folder: MediaFolder,
-    current_user: Optional[User],
-) -> None:
-    """Giới hạn tần suất upload cho khách vãng lai / người dùng thường (Staff/Admin không bị chặn)."""
-    if current_user is not None:
-        roles, _ = extract_roles_and_permissions(current_user)
-        if "ROLE_ADMIN" in roles or "ROLE_STAFF" in roles:
-            return
-
-    max_requests = settings.media_upload_rate_limit_max
-    window_seconds = settings.media_upload_rate_limit_window_seconds
-    if max_requests <= 0 or window_seconds <= 0:
-        return
-
-    client_ip = request.client.host if request.client else "unknown"
-    forwarded_for = request.headers.get("x-forwarded-for")
-    if forwarded_for:
-        client_ip = forwarded_for.split(",")[0].strip()
-
-    actor_id = f"user:{current_user.id}" if current_user else f"ip:{client_ip}"
-    key = f"media_upload_rl:{folder.value}:{actor_id}"
-
-    redis = get_redis()
-    if redis is not None:
-        try:
-            count = redis.incr(key)
-            if count == 1 or redis.ttl(key) == -1:
-                redis.expire(key, window_seconds)
-            if count > max_requests:
-                raise AppException(
-                    status_code=429,
-                    message="Bạn đã tải lên quá nhiều tệp trong thời gian ngắn. Vui lòng thử lại sau ít phút.",
-                    error_code="UPLOAD_RATE_LIMITED",
-                )
-            return
-        except AppException:
-            raise
-        except Exception:
-            pass
-
-    now = time.monotonic()
-    cutoff = now - window_seconds
-    with _rate_limit_lock:
-        timestamps = [ts for ts in _rate_limit_memory.get(key, []) if ts > cutoff]
-        if len(timestamps) >= max_requests:
-            _rate_limit_memory[key] = timestamps
-            raise AppException(
-                status_code=429,
-                message="Bạn đã tải lên quá nhiều tệp trong thời gian ngắn. Vui lòng thử lại sau ít phút.",
-                error_code="UPLOAD_RATE_LIMITED",
-            )
-        timestamps.append(now)
-        _rate_limit_memory[key] = timestamps
 
 
 def save_upload_file(

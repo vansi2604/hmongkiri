@@ -258,7 +258,7 @@ export default function DashboardTailorsPage() {
             Quản Trị May Đo &amp; Thanh Toán Trước
           </h1>
           <p className="text-xs text-stone-500 mt-0.5">
-            Nhận yêu cầu (báo giá nếu mẫu riêng) → Đối soát thanh toán trước → Cắt may theo số đo → Giao hàng khi hoàn thành.
+            Khách chọn mẫu thiết kế của cửa hàng → Đối soát thanh toán trước → Cắt may theo số đo → Giao hàng khi hoàn thành.
           </p>
         </div>
 
@@ -443,8 +443,8 @@ export default function DashboardTailorsPage() {
                     </div>
                   </div>
 
-                  {/* Báo giá cho mẫu thiết kế riêng hoặc đơn chưa thanh toán */}
-                  {!isPaid && item.status !== "CANCELLED" && (
+                  {/* Chỉ hiển thị ô báo giá với đơn legacy chưa có giá (<= 0) */}
+                  {!isPaid && item.status !== "CANCELLED" && currentAmount <= 0 && (
                     <div className="flex items-center gap-2 bg-stone-50 p-2 rounded-xl border border-stone-200">
                       <input
                         type="number"

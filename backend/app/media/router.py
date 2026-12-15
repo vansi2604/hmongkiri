@@ -1,27 +1,22 @@
 from typing import List, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import (
     get_current_user,
-    get_optional_current_user,
     require_roles,
 )
 from app.auth.models import User
-from app.auth.services import extract_roles_and_permissions
 from app.core.database import get_db
 from app.core.exceptions import (
     AppException,
     ErrorResponse,
-    ForbiddenException,
     NotFoundException,
-    UnauthorizedException,
 )
 from app.media.schemas import MediaFolder, MediaResponse, MediaStorageStats, MediaUpdate
 from app.media.services import (
     delete_media_file,
-    enforce_upload_rate_limit,
     get_media_by_id,
     get_media_files,
     get_media_storage_stats,
@@ -64,18 +59,16 @@ if HAS_MULTIPART:
         "/upload",
         response_model=MediaResponse,
         status_code=status.HTTP_201_CREATED,
-        summary="Upload hình ảnh/media theo thư mục phân loại",
+        summary="[Admin/Staff] Upload hình ảnh/media theo thư mục phân loại",
         description=(
-            "Cho phép tải lên tệp vào các thư mục phân cấp chuẩn: "
+            "Chỉ Quản trị viên (`ROLE_ADMIN`) hoặc Nhân viên (`ROLE_STAFF`) được phép tải lên tệp vào các thư mục: "
             "`products/originals`, `products/thumbnails`, `products/zooms`, "
             "`tailors`, `private/payment-proofs`, `banners`, `avatars`, `videos/products`. "
-            "Khách hàng may đo có thể tải ảnh mẫu vào `tailors` và biên lai thanh toán vào `private/payment-proofs`; "
-            "người dùng đăng nhập tải ảnh đại diện vào `avatars`; "
-            "các thư mục quản trị sản phẩm/banner/video yêu cầu tài khoản Quản trị viên hoặc Nhân viên."
+            "Khách vãng lai và khách hàng thường không được phép tải lên tệp."
         ),
+        dependencies=[Depends(require_roles("ROLE_ADMIN", "ROLE_STAFF"))],
     )
     def upload_media(
-        request: Request,
         background_tasks: BackgroundTasks,
         file: UploadFile = File(..., description="File hình ảnh hoặc video cần upload"),
         folder: MediaFolder = Form(
@@ -83,37 +76,8 @@ if HAS_MULTIPART:
             description="Thư mục phân cấp lưu trữ tệp",
         ),
         alt_text: Optional[str] = Form(None, description="Mô tả alt cho hình ảnh"),
-        current_user: Optional[User] = Depends(get_optional_current_user),
         db: Session = Depends(get_db),
     ):
-        # 1. Phân quyền upload theo thư mục
-        if folder in (MediaFolder.TAILORS, MediaFolder.PAYMENT_PROOFS):
-            # Cho phép cả khách vãng lai và người dùng tải lên ảnh mẫu may đo / biên lai thanh toán
-            pass
-        elif folder == MediaFolder.AVATARS:
-            # Ảnh đại diện yêu cầu đăng nhập tài khoản
-            if not current_user:
-                raise UnauthorizedException(
-                    message="Vui lòng đăng nhập để cập nhật ảnh đại diện cá nhân.",
-                    error_code="UNAUTHORIZED",
-                )
-        else:
-            # Các thư mục quản trị (sản phẩm, banners, videos) bắt buộc quyền Staff/Admin
-            if not current_user:
-                raise UnauthorizedException(
-                    message="Yêu cầu đăng nhập tài khoản Quản trị viên hoặc Nhân viên để tải lên media quản trị.",
-                    error_code="UNAUTHORIZED",
-                )
-            roles, _ = extract_roles_and_permissions(current_user)
-            if "ROLE_ADMIN" not in roles and "ROLE_STAFF" not in roles:
-                raise ForbiddenException(
-                    message="Bạn không có quyền tải lên tệp vào thư mục quản trị này.",
-                    error_code="INSUFFICIENT_ROLE",
-                )
-
-        # 2. Giới hạn tần suất tải lên cho khách vãng lai / người dùng thường
-        enforce_upload_rate_limit(request=request, folder=folder, current_user=current_user)
-
         return save_upload_file(
             file=file,
             folder=folder.value,

@@ -254,22 +254,26 @@ export default function ProfilePage() {
                   )}
                 </div>
 
-                {/* Upload Button */}
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleAvatarChange}
-                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isUploadingAvatar}
-                  className="mt-3 text-xs text-amber-800 hover:text-amber-900 font-semibold cursor-pointer underline underline-offset-2"
-                >
-                  {isUploadingAvatar ? "Đang tải ảnh..." : "Đổi ảnh đại diện"}
-                </button>
+                {/* Upload Button - chỉ cho phép Quản trị viên / Nhân viên */}
+                {isStaffOrAdmin && (
+                  <>
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleAvatarChange}
+                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isUploadingAvatar}
+                      className="mt-3 text-xs text-amber-800 hover:text-amber-900 font-semibold cursor-pointer underline underline-offset-2"
+                    >
+                      {isUploadingAvatar ? "Đang tải ảnh..." : "Đổi ảnh đại diện"}
+                    </button>
+                  </>
+                )}
 
                 <h2 className="text-lg font-bold text-stone-900 mt-2">
                   {user.profile?.full_name || user.username}

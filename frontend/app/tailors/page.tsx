@@ -1,35 +1,28 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
 import { tailorService } from "@/services/tailor.service";
 import { productService } from "@/services/product.service";
-import { mediaService } from "@/services/media.service";
 import { getErrorMessage } from "@/lib/errors";
 import { formatVND } from "@/lib/utils";
 import { canTailorProduct, getProductImageUrl } from "@/utils/product.utils";
-import { MediaFolder, validatePublicImageFile } from "@/types/media";
 import type { Product } from "@/types/product";
 import type { TailorOrderResponse, TailorPaymentMethod } from "@/types/tailor";
 
 export default function TailorBookingPage() {
   const { user, isAuthenticated } = useAuth();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const paymentProofInputRef = useRef<HTMLInputElement>(null);
 
   // Danh sách mẫu may đo theo yêu cầu từ API (CUSTOM_TAILOR)
   const [tailorProducts, setTailorProducts] = useState<Product[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(true);
-  const [selectedProductId, setSelectedProductId] = useState<number | "CUSTOM" | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
 
   // Form State
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
-  const [customDesignCode, setCustomDesignCode] = useState("");
-  const [designImageUrl, setDesignImageUrl] = useState("");
-  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<TailorPaymentMethod>("BANK_TRANSFER");
 
   // Measurements State
@@ -48,9 +41,7 @@ export default function TailorBookingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<TailorOrderResponse | null>(null);
-  const [paymentProofUrl, setPaymentProofUrl] = useState("");
   const [paymentNote, setPaymentNote] = useState("");
-  const [isUploadingProof, setIsUploadingProof] = useState(false);
   const [isSubmittingPayment, setIsSubmittingPayment] = useState(false);
   const [isRefreshingOrder, setIsRefreshingOrder] = useState(false);
   const [paymentFeedback, setPaymentFeedback] = useState<string | null>(null);
@@ -69,7 +60,7 @@ export default function TailorBookingPage() {
         if (ignore) return;
         setTailorProducts(filtered);
 
-        let initialSelection: number | "CUSTOM" = "CUSTOM";
+        let initialSelection: number | null = null;
         if (typeof window !== "undefined") {
           const pid = new URLSearchParams(window.location.search).get("productId");
           const matched = pid ? filtered.find((p) => String(p.id) === pid) : undefined;
@@ -84,7 +75,7 @@ export default function TailorBookingPage() {
         setSelectedProductId(initialSelection);
       } catch (err) {
         console.error("Lỗi nạp danh sách mẫu may đo:", err);
-        if (!ignore) setSelectedProductId("CUSTOM");
+        if (!ignore) setSelectedProductId(null);
       } finally {
         if (!ignore) setIsLoadingProducts(false);
       }
@@ -111,71 +102,12 @@ export default function TailorBookingPage() {
       ? tailorProducts.find((p) => Number(p.id) === selectedProductId) || null
       : null;
 
-  // Upload custom design image (Public upload folder "tailors")
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const validationError = validatePublicImageFile(file, 5);
-    if (validationError) {
-      setErrorMessage(validationError);
-      e.target.value = "";
-      return;
-    }
-
-    setIsUploadingImage(true);
-    setErrorMessage(null);
-    try {
-      const media = await mediaService.upload(
-        file,
-        MediaFolder.TAILORS,
-        "Mẫu thiết kế may đo riêng"
-      );
-      setDesignImageUrl(media.url);
-    } catch (err) {
-      setErrorMessage(getErrorMessage(err, "Không thể tải lên ảnh mẫu thiết kế."));
-    } finally {
-      setIsUploadingImage(false);
-      e.target.value = "";
-    }
-  };
-
-  // Upload ảnh biên lai chuyển khoản vào thư mục riêng tư (private/payment-proofs)
-  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const validationError = validatePublicImageFile(file, 5);
-    if (validationError) {
-      setErrorMessage(validationError);
-      e.target.value = "";
-      return;
-    }
-
-    setIsUploadingProof(true);
-    setErrorMessage(null);
-    setPaymentFeedback(null);
-    try {
-      const media = await mediaService.upload(
-        file,
-        MediaFolder.PAYMENT_PROOFS,
-        "Biên lai thanh toán may đo"
-      );
-      setPaymentProofUrl(media.url);
-    } catch (err) {
-      setErrorMessage(getErrorMessage(err, "Không thể tải lên ảnh biên lai."));
-    } finally {
-      setIsUploadingProof(false);
-      e.target.value = "";
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
-    if (selectedProductId === "CUSTOM" && !customDesignCode.trim()) {
-      setErrorMessage("Vui lòng nhập tên hoặc mã mẫu thiết kế riêng.");
+    if (!selectedProduct) {
+      setErrorMessage("Vui lòng chọn một mẫu thiết kế của cửa hàng để đặt may đo.");
       return;
     }
 
@@ -195,13 +127,8 @@ export default function TailorBookingPage() {
         customer_name: customerName.trim(),
         customer_phone: customerPhone.trim(),
         customer_address: customerAddress.trim(),
-        product_id: selectedProduct ? Number(selectedProduct.id) : undefined,
-        design_code: selectedProduct
-          ? selectedProduct.slug
-          : customDesignCode.trim() || "THIET_KE_RIENG",
-        design_image_url:
-          designImageUrl ||
-          (selectedProduct ? selectedProduct.primary_image_url || undefined : undefined),
+        product_id: Number(selectedProduct.id),
+        design_code: selectedProduct.slug,
         payment_method: paymentMethod,
         height: typeof height === "number" ? height : undefined,
         weight: typeof weight === "number" ? weight : undefined,
@@ -220,7 +147,6 @@ export default function TailorBookingPage() {
       });
 
       setCreatedOrder(res);
-      setPaymentProofUrl("");
       setPaymentNote("");
       setPaymentFeedback(null);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -241,7 +167,6 @@ export default function TailorBookingPage() {
     try {
       const updated = await tailorService.submitTailorPayment(createdOrder.id, {
         payment_method: paymentMethod,
-        payment_proof_url: paymentProofUrl || undefined,
         payment_note: paymentNote.trim() || `CK don may ${createdOrder.order_code}`,
       });
       setCreatedOrder(updated);
@@ -346,9 +271,7 @@ export default function TailorBookingPage() {
               <div className="flex justify-between gap-4">
                 <span className="text-stone-500">Giá trang phục (Thanh toán trước):</span>
                 <span className="font-black text-rose-700 text-sm">
-                  {createdOrder.total_amount > 0
-                    ? formatVND(createdOrder.total_amount)
-                    : "Chờ nhân viên báo giá"}
+                  {formatVND(createdOrder.total_amount)}
                 </span>
               </div>
               <div className="flex justify-between gap-4">
@@ -381,17 +304,6 @@ export default function TailorBookingPage() {
                 </div>
               )}
             </div>
-
-            {createdOrder.total_amount <= 0 && (
-              <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs text-amber-950 space-y-2">
-                <p className="font-bold">⏳ Mẫu thiết kế riêng đang chờ nhân viên báo giá</p>
-                <p className="text-stone-600">
-                  Sau khi xưởng báo giá, bạn bấm &ldquo;Làm mới trạng thái&rdquo; hoặc tra cứu mã{" "}
-                  <strong className="font-mono">{createdOrder.order_code}</strong> tại mục Tra cứu đơn
-                  để thanh toán trước giá trang phục.
-                </p>
-              </div>
-            )}
 
             <div className="flex justify-center">
               <button
@@ -447,27 +359,6 @@ export default function TailorBookingPage() {
                     placeholder={`VD: Đã CK ${formatVND(createdOrder.total_amount)} - ${createdOrder.order_code}`}
                     className="w-full px-3.5 py-2 rounded-xl border border-stone-300 bg-white"
                   />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <input
-                    type="file"
-                    ref={paymentProofInputRef}
-                    onChange={handleProofUpload}
-                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => paymentProofInputRef.current?.click()}
-                    disabled={isUploadingProof}
-                    className="px-3.5 py-2 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 font-semibold cursor-pointer"
-                  >
-                    {isUploadingProof ? "Đang tải biên lai..." : "📷 Đính kèm ảnh biên lai"}
-                  </button>
-                  {paymentProofUrl && (
-                    <span className="text-emerald-700 font-semibold">✓ Đã đính kèm ảnh</span>
-                  )}
                 </div>
 
                 <button
@@ -536,6 +427,10 @@ export default function TailorBookingPage() {
                 <div className="py-10 text-center text-xs text-stone-500">
                   Đang tải các mẫu trang phục may đo...
                 </div>
+              ) : tailorProducts.length === 0 ? (
+                <div className="py-10 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200">
+                  Hiện chưa có mẫu thiết kế may đo nào từ cửa hàng. Vui lòng quay lại sau hoặc xem các sản phẩm sẵn có.
+                </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   {tailorProducts.map((item) => {
@@ -580,59 +475,6 @@ export default function TailorBookingPage() {
                   })}
                 </div>
               )}
-
-              {/* Tùy chọn mẫu riêng */}
-              <div className="pt-4 border-t border-stone-100">
-                <label className="flex items-center gap-2 cursor-pointer mb-3">
-                  <input
-                    type="radio"
-                    name="designSelect"
-                    checked={selectedProductId === "CUSTOM"}
-                    onChange={() => setSelectedProductId("CUSTOM")}
-                    className="accent-amber-700 w-4 h-4"
-                  />
-                  <span className="text-xs sm:text-sm font-bold text-stone-900">
-                    Hoặc gửi mẫu thiết kế riêng ngoài danh sách (nhân viên báo giá trước khi thanh toán)
-                  </span>
-                </label>
-
-                {selectedProductId === "CUSTOM" && (
-                  <div className="pl-6 space-y-3">
-                    <input
-                      type="text"
-                      value={customDesignCode}
-                      onChange={(e) => setCustomDesignCode(e.target.value)}
-                      placeholder="Nhập tên hoặc mô tả mẫu thiết kế riêng..."
-                      className="w-full px-4 py-2.5 text-xs bg-stone-50 border border-stone-300 rounded-xl text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-700"
-                    />
-                  </div>
-                )}
-
-                <div className="mt-3 flex items-center gap-4">
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleImageUpload}
-                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploadingImage}
-                    className="px-4 py-2 rounded-xl border border-stone-300 bg-stone-50 hover:bg-stone-100 text-stone-700 text-xs font-semibold cursor-pointer flex items-center gap-2"
-                  >
-                    <span>📷</span>
-                    <span>{isUploadingImage ? "Đang tải ảnh..." : "Tải lên ảnh mẫu tham khảo (nếu có)"}</span>
-                  </button>
-
-                  {designImageUrl && (
-                    <span className="text-xs text-emerald-700 font-semibold">
-                      ✓ Đã tải ảnh lên thành công
-                    </span>
-                  )}
-                </div>
-              </div>
             </div>
 
             {/* Bước 2: Thông số số đo cơ thể */}
@@ -857,17 +699,17 @@ export default function TailorBookingPage() {
                 <span className="text-stone-500 block">
                   {selectedProduct
                     ? `Mẫu đã chọn: ${selectedProduct.name}`
-                    : "Mẫu thiết kế riêng (Báo giá trước khi thanh toán)"}
+                    : "Vui lòng chọn mẫu thiết kế của cửa hàng"}
                 </span>
                 <strong className="text-base text-rose-700">
                   {selectedProduct
                     ? `Thanh toán trước: ${formatVND(selectedProduct.price)}`
-                    : "Chờ báo giá"}
+                    : "Chưa chọn mẫu"}
                 </strong>
               </div>
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !selectedProduct}
                 className="w-full sm:w-auto px-8 py-3.5 bg-stone-900 hover:bg-amber-800 text-white font-bold rounded-2xl text-xs sm:text-sm shadow-md transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {isSubmitting ? "Đang gửi yêu cầu..." : "Gửi Yêu Cầu & Thanh Toán Trước →"}

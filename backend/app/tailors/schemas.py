@@ -25,12 +25,11 @@ class TailorOrderCreate(BaseModel):
     height: Optional[float] = Field(None, ge=50, le=250, description="Chiều cao cơ thể (cm)")
     weight: Optional[float] = Field(None, ge=20, le=300, description="Cân nặng (kg)")
     
-    product_id: Optional[int] = Field(None, description="ID sản phẩm may đo theo yêu cầu (CUSTOM_TAILOR)")
-    design_code: Optional[str] = Field(None, min_length=2, max_length=100, description="Mã mẫu hoặc tên mẫu thiết kế (tự lấy từ sản phẩm nếu truyền product_id)")
-    design_image_url: Optional[str] = Field(None, max_length=500, description="Link ảnh mẫu thiết kế nếu khách có ảnh riêng hoặc upload qua /media")
+    product_id: int = Field(..., gt=0, description="ID sản phẩm may đo thiết kế bởi cửa hàng (thuộc danh mục CUSTOM_TAILOR)")
+    design_code: Optional[str] = Field(None, min_length=2, max_length=100, description="Mã mẫu thiết kế (tự đồng bộ từ sản phẩm của cửa hàng)")
     payment_method: str = Field(default="BANK_TRANSFER", description="Phương thức thanh toán trước: BANK_TRANSFER hoặc VNPAY")
     measurements: Optional[MeasurementDetail] = Field(default_factory=MeasurementDetail, description="Thông tin chi tiết số đo (ngực, eo, mông, vai, tay...)")
-    notes: Optional[str] = Field(None, description="Yêu cầu chi tiết về chất liệu vải thổ cẩm, màu sắc, hoa văn, nút thắt...")
+    notes: Optional[str] = Field(None, description="Yêu cầu chi tiết về điều chỉnh số đo, chi tiết may...")
 
 
 class TailorPaymentSubmit(BaseModel):

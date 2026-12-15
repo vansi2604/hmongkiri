@@ -60,8 +60,6 @@ def media_client(tmp_path, monkeypatch):
     monkeypatch.setattr(media_services, "storage_backend", isolated_backend)
     monkeypatch.setattr(media_services, "STORAGE_ROOT", str(public_dir))
     monkeypatch.setattr(media_services, "PRIVATE_STORAGE_ROOT", str(private_dir))
-    monkeypatch.setattr(media_services, "get_redis", lambda: None)
-    media_services._rate_limit_memory.clear()
 
     test_engine = create_engine(
         f"sqlite:///{db_file}",
@@ -163,37 +161,68 @@ def test_list_and_get_media_require_admin_or_staff(media_client):
     assert res_stats.status_code == 200
 
 
-def test_public_upload_rejects_bad_files_and_cleans_disk(media_client):
+def test_guest_and_customer_cannot_upload_any_folder(media_client):
+    client: TestClient = media_client["client"]
+    cust_headers = _auth(media_client["customer_token"])
+
+    for folder in (
+        MediaFolder.TAILORS.value,
+        MediaFolder.AVATARS.value,
+        MediaFolder.PAYMENT_PROOFS.value,
+        MediaFolder.PRODUCTS_ORIGINALS.value,
+    ):
+        guest_res = client.post(
+            "/api/v1/media/upload",
+            data={"folder": folder},
+            files={"file": ("sample.png", _make_png_bytes(), "image/png")},
+        )
+        assert guest_res.status_code == 401
+
+        cust_res = client.post(
+            "/api/v1/media/upload",
+            data={"folder": folder},
+            files={"file": ("sample.png", _make_png_bytes(), "image/png")},
+            headers=cust_headers,
+        )
+        assert cust_res.status_code == 403
+        assert cust_res.json()["error_code"] == "INSUFFICIENT_ROLE"
+
+
+def test_upload_rejects_bad_files_and_cleans_disk(media_client):
     client: TestClient = media_client["client"]
     public_dir: Path = media_client["public_dir"]
+    staff_headers = _auth(media_client["staff_token"])
 
-    # 1. Cấm SVG ở thư mục public (tailors)
+    # 1. Cấm SVG chứa script độc hại
     svg_res = client.post(
         "/api/v1/media/upload",
-        data={"folder": "tailors"},
+        data={"folder": "banners"},
         files={"file": ("evil.svg", b"<svg><script>alert(1)</script></svg>", "image/svg+xml")},
+        headers=staff_headers,
     )
     assert svg_res.status_code == 400
-    assert list((public_dir / "tailors").glob("*")) == []
+    assert list((public_dir / "banners").glob("*")) == []
 
     # 2. Giả mạo magic bytes JPEG với dữ liệu rác -> Pillow verify fail & tự xóa file
     fake_jpg = b"\xFF\xD8\xFF\xE0not-a-real-jpeg-body"
     bad_jpg_res = client.post(
         "/api/v1/media/upload",
-        data={"folder": "tailors"},
+        data={"folder": "banners"},
         files={"file": ("fake.jpg", fake_jpg, "image/jpeg")},
+        headers=staff_headers,
     )
     assert bad_jpg_res.status_code == 400
-    assert list((public_dir / "tailors").glob("*")) == []
+    assert list((public_dir / "banners").glob("*")) == []
 
     # 3. Đuôi .exe bị từ chối ngay trước khi lưu
     exe_res = client.post(
         "/api/v1/media/upload",
-        data={"folder": "tailors"},
+        data={"folder": "banners"},
         files={"file": ("payload.exe", b"MZ12345", "application/octet-stream")},
+        headers=staff_headers,
     )
     assert exe_res.status_code == 400
-    assert list((public_dir / "tailors").glob("*")) == []
+    assert list((public_dir / "banners").glob("*")) == []
 
 
 def test_service_path_traversal_blocked(media_client):
@@ -218,12 +247,12 @@ def test_private_payment_proof_rbac_and_isolation(media_client):
     public_dir: Path = media_client["public_dir"]
     private_dir: Path = media_client["private_dir"]
 
-    # Khách hàng đăng nhập tải biên lai vào private/payment-proofs
+    # Nhân viên tải tệp vào private/payment-proofs
     upload_res = client.post(
         "/api/v1/media/upload",
         data={"folder": MediaFolder.PAYMENT_PROOFS.value, "alt_text": "Biên lai CK"},
         files={"file": ("receipt.png", _make_png_bytes(), "image/png")},
-        headers=_auth(media_client["customer_token"]),
+        headers=_auth(media_client["staff_token"]),
     )
     assert upload_res.status_code == 201
     payload = upload_res.json()
@@ -351,28 +380,6 @@ def test_delete_media_in_use_returns_409_and_force_deletes(media_client):
         cat = db.scalar(select(ProductCategory).where(ProductCategory.slug == "vay-tho-cam"))
         assert cat is not None
         assert cat.image_url is None
-
-
-def test_rate_limit_blocks_excess_public_uploads(media_client, monkeypatch):
-    client: TestClient = media_client["client"]
-    monkeypatch.setattr(settings, "media_upload_rate_limit_max", 2)
-    monkeypatch.setattr(settings, "media_upload_rate_limit_window_seconds", 600)
-
-    for idx in range(2):
-        r = client.post(
-            "/api/v1/media/upload",
-            data={"folder": MediaFolder.TAILORS.value},
-            files={"file": (f"sample_{idx}.png", _make_png_bytes(), "image/png")},
-        )
-        assert r.status_code == 201
-
-    blocked = client.post(
-        "/api/v1/media/upload",
-        data={"folder": MediaFolder.TAILORS.value},
-        files={"file": ("sample_3.png", _make_png_bytes(), "image/png")},
-    )
-    assert blocked.status_code == 429
-    assert blocked.json()["error_code"] == "UPLOAD_RATE_LIMITED"
 
 
 def test_cleanup_orphan_media_respects_grace_period_and_references(media_client):

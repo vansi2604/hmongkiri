@@ -130,38 +130,27 @@ def create_tailor_order(
             error_code="MISSING_MEASUREMENTS",
         )
 
-    product_id: Optional[int] = None
-    product_name: Optional[str] = None
-    design_code = (order_in.design_code or "").strip()
-    design_image_url = order_in.design_image_url
-    total_amount = 0.0
-
-    if order_in.product_id is not None:
-        product = db.scalar(
-            select(Product)
-            .options(selectinload(Product.category_links).selectinload(ProductCategoryLink.category))
-            .where(Product.id == order_in.product_id)
+    product = db.scalar(
+        select(Product)
+        .options(selectinload(Product.category_links).selectinload(ProductCategoryLink.category))
+        .where(Product.id == order_in.product_id)
+    )
+    if not product:
+        raise NotFoundException(
+            message=f"Không tìm thấy sản phẩm may đo với ID {order_in.product_id}.",
+            error_code="PRODUCT_NOT_FOUND",
         )
-        if not product:
-            raise NotFoundException(
-                message=f"Không tìm thấy sản phẩm may đo với ID {order_in.product_id}.",
-                error_code="PRODUCT_NOT_FOUND",
-            )
-        if not product.is_active or not product.is_for_tailor:
-            raise BadRequestException(
-                message=f"Sản phẩm '{product.name}' không thuộc danh mục may đo theo yêu cầu (CUSTOM_TAILOR).",
-                error_code="PRODUCT_NOT_FOR_TAILOR",
-            )
-        product_id = product.id
-        product_name = product.name
-        design_code = design_code or product.slug
-        design_image_url = design_image_url or product.primary_image_url
-        total_amount = float(product.price)
-    elif not design_code:
+    if not product.is_active or not product.is_for_tailor:
         raise BadRequestException(
-            message="Vui lòng chọn sản phẩm may đo (product_id) hoặc nhập mã mẫu thiết kế (design_code).",
-            error_code="MISSING_DESIGN_CODE",
+            message=f"Sản phẩm '{product.name}' không thuộc danh mục may đo theo yêu cầu (CUSTOM_TAILOR).",
+            error_code="PRODUCT_NOT_FOR_TAILOR",
         )
+
+    product_id = product.id
+    product_name = product.name
+    design_code = product.slug
+    design_image_url = product.primary_image_url
+    total_amount = float(product.price)
 
     order = Order(
         order_code=generate_tailor_code(),

@@ -47,11 +47,8 @@ export function MediaDropzone({
   }, []);
 
   const isVideoFolder = currentFolder === MediaFolder.VIDEOS_PRODUCTS;
-  const isPublicImageFolder =
-    currentFolder === MediaFolder.TAILORS ||
-    currentFolder === MediaFolder.AVATARS ||
-    currentFolder === MediaFolder.PAYMENT_PROOFS;
-  const maxMb = isVideoFolder ? 100 : isPublicImageFolder ? 5 : 15;
+  const isPublicImageFolder = false;
+  const maxMb = isVideoFolder ? 100 : 15;
   const maxSizeBytes = maxMb * 1024 * 1024;
 
   const onDrop = useCallback(

@@ -37,15 +37,47 @@ def test_tailors_guest_and_user_flow(client):
     staff_token = get_auth_token(client, "nhanvien1", "Staff@123456")
     cust_username, cust_token, cust_phone = create_customer_and_login(client)
 
-    # 1.1 Khách vãng lai gửi yêu cầu may đo với đầy đủ thông tin cá nhân, chiều cao, số đo, mẫu may
+    # Tạo sản phẩm may đo thuộc danh mục CUSTOM_TAILOR của cửa hàng
+    cats_res = client.get("/api/v1/categories/?limit=200")
+    assert cats_res.status_code == 200
+    custom_tailor_cat = next(c for c in cats_res.json() if c.get("code") == "CUSTOM_TAILOR")
+
+    prod_res = client.post(
+        "/api/v1/products/",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "name": f"Váy H'Mông May Đo {uuid.uuid4().hex[:6]}",
+            "price": 2500000.0,
+            "stock": 0,
+            "category_ids": [custom_tailor_cat["id"]],
+            "primary_image_url": "/uploads/products/originals/vay-hmong-store.jpg",
+        },
+    )
+    assert prod_res.status_code == 201
+    tailor_prod = prod_res.json()
+    tailor_product_id = tailor_prod["id"]
+
+    # 1.0 Không truyền product_id (mẫu thiết kế riêng ngoài danh sách) -> Bị từ chối 422
+    reject_custom = client.post(
+        "/api/v1/tailors/",
+        json={
+            "customer_name": "Vàng Thị Mây",
+            "customer_phone": "0987654321",
+            "customer_address": "Mèo Vạc, Hà Giang",
+            "height": 160.0,
+            "design_code": "VAY-NGOAI-DANH-SACH",
+        },
+    )
+    assert reject_custom.status_code == 422
+
+    # 1.1 Khách vãng lai gửi yêu cầu may đo theo mẫu của cửa hàng
     guest_payload = {
         "customer_name": "Vàng Thị Mây",
         "customer_phone": "0987654321",
         "customer_address": "Mèo Vạc, Hà Giang",
         "height": 160.0,
         "weight": 52.0,
-        "design_code": "VAY-HMOOB-HOA-01",
-        "design_image_url": "https://example.com/images/mau-vay-01.jpg",
+        "product_id": tailor_product_id,
         "measurements": {
             "bust": 88.0,
             "waist": 66.0,
@@ -55,7 +87,7 @@ def test_tailors_guest_and_user_flow(client):
             "dress_length": 110.0,
             "extra_notes": "Dáng người thon, thích eo ôm nhẹ",
         },
-        "notes": "Vải lanh tự nhiên dệt thủ công, thêu hoa văn hoa đào chỉ ngũ sắc",
+        "notes": "Điều chỉnh độ dài váy vừa vặn theo số đo",
     }
     guest_order_res = client.post("/api/v1/tailors/", json=guest_payload)
     assert guest_order_res.status_code == 201
@@ -63,9 +95,12 @@ def test_tailors_guest_and_user_flow(client):
     assert guest_order["order_code"].startswith("TAILOR-")
     assert guest_order["customer_name"] == "Vàng Thị Mây"
     assert guest_order["customer_phone"] == "0987654321"
-    assert guest_order["status"] == "PENDING_CONFIRMATION"
-    assert guest_order["deposit_status"] == "PENDING_DEPOSIT"
-    assert guest_order["deposit_amount"] == 0.0
+    assert guest_order["product_id"] == tailor_product_id
+    assert guest_order["design_code"] == tailor_prod["slug"]
+    assert guest_order["design_image_url"] == "/uploads/products/originals/vay-hmong-store.jpg"
+    assert guest_order["total_amount"] == 2500000.0
+    assert guest_order["status"] == "PENDING_PAYMENT"
+    assert guest_order["payment_status"] == "UNPAID"
     assert guest_order["measurements"]["height"] == 160.0
     order_code_guest = guest_order["order_code"]
     order_id_guest = guest_order["id"]
@@ -74,7 +109,7 @@ def test_tailors_guest_and_user_flow(client):
     track_res = client.get(f"/api/v1/tailors/code/{order_code_guest}")
     assert track_res.status_code == 200
     assert track_res.json()["order_code"] == order_code_guest
-    assert track_res.json()["design_code"] == "VAY-HMOOB-HOA-01"
+    assert track_res.json()["design_code"] == tailor_prod["slug"]
 
     # 1.3 Kiểm tra validation lỗi chuẩn (Exceptions)
     # Lỗi thiếu số điện thoại liên hệ
@@ -82,8 +117,9 @@ def test_tailors_guest_and_user_flow(client):
         "/api/v1/tailors/",
         json={
             "customer_name": "Không Có SĐT",
+            "customer_address": "Hà Giang",
             "height": 165.0,
-            "design_code": "MAU-TEST",
+            "product_id": tailor_product_id,
         },
     )
     assert err_phone_res.status_code == 400
@@ -95,21 +131,22 @@ def test_tailors_guest_and_user_flow(client):
         json={
             "customer_name": "Nguyễn Văn A",
             "customer_phone": "0912345678",
-            "design_code": "MAU-TEST",
+            "customer_address": "Hà Giang",
+            "product_id": tailor_product_id,
             "measurements": {},
         },
     )
     assert err_meas_res.status_code == 400
     assert err_meas_res.json()["error_code"] == "MISSING_MEASUREMENTS"
 
-    # 1.4 Khách hàng đăng nhập gửi đơn (Tự động lấy họ tên, SĐT từ hồ sơ)
+    # 1.4 Khách hàng đăng nhập gửi đơn (Tự động lấy họ tên, SĐT, địa chỉ từ hồ sơ)
     user_tailor_res = client.post(
         "/api/v1/tailors/",
         headers={"Authorization": f"Bearer {cust_token}"},
         json={
             "height": 168.0,
             "weight": 58.0,
-            "design_code": "AO-NAM-HMOOB-DEN",
+            "product_id": tailor_product_id,
             "notes": "May áo nam lễ hội truyền thống",
         },
     )
@@ -119,27 +156,30 @@ def test_tailors_guest_and_user_flow(client):
     assert user_order["user_id"] is not None
     user_order_id = user_order["id"]
 
-    # 1.5 Nhân viên gọi điện tư vấn, chốt giá, lấy cọc và cập nhật tiến độ
+    # 1.5 Nhân viên xác nhận thanh toán trước và cập nhật tiến độ may
+    confirm_res = client.patch(
+        f"/api/v1/tailors/{order_id_guest}/confirm-payment",
+        headers={"Authorization": f"Bearer {staff_token}"},
+        json={"staff_notes": "Đã nhận chuyển khoản 2.5 triệu qua ngân hàng."},
+    )
+    assert confirm_res.status_code == 200
+    assert confirm_res.json()["payment_status"] == "PAID"
+    assert confirm_res.json()["status"] == "PAID"
+
     update_res = client.patch(
         f"/api/v1/tailors/{order_id_guest}/status",
         headers={"Authorization": f"Bearer {staff_token}"},
         json={
-            "status": "CONFIRMED",
-            "estimated_price": 2500000.0,
-            "deposit_amount": 1000000.0,
-            "deposit_status": "DEPOSITED",
-            "staff_notes": "Đã gọi điện lúc 14:30 chốt mẫu hoa đào thổ cẩm, khách đã chuyển cọc 1 triệu qua ngân hàng.",
+            "status": "MEASURING",
+            "staff_notes": "Đã đo rập và chuẩn bị cắt vải.",
         },
     )
     assert update_res.status_code == 200
     updated_order = update_res.json()
-    assert updated_order["status"] == "CONFIRMED"
-    assert updated_order["estimated_price"] == 2500000.0
-    assert updated_order["deposit_amount"] == 1000000.0
-    assert updated_order["deposit_status"] == "DEPOSITED"
-    assert "chốt mẫu hoa đào" in updated_order["staff_notes"]
+    assert updated_order["status"] == "MEASURING"
+    assert "đo rập" in updated_order["staff_notes"]
 
-    # 1.6 Khách hàng thường không có quyền cập nhật trạng thái/tiền cọc -> 403 Forbidden
+    # 1.6 Khách hàng thường không có quyền cập nhật trạng thái/thanh toán -> 403 Forbidden
     cust_forbidden_res = client.patch(
         f"/api/v1/tailors/{order_id_guest}/status",
         headers={"Authorization": f"Bearer {cust_token}"},
@@ -148,7 +188,7 @@ def test_tailors_guest_and_user_flow(client):
     assert cust_forbidden_res.status_code == 403
     assert cust_forbidden_res.json()["error_code"] == "INSUFFICIENT_ROLE"
 
-    # 1.7 Khách hàng tự hủy đơn may đo đang ở trạng thái PENDING_CONFIRMATION
+    # 1.7 Khách hàng tự hủy đơn may đo đang ở trạng thái PENDING_PAYMENT
     cancel_res = client.post(
         f"/api/v1/tailors/{user_order_id}/cancel",
         headers={"Authorization": f"Bearer {cust_token}"},
@@ -156,7 +196,7 @@ def test_tailors_guest_and_user_flow(client):
     assert cancel_res.status_code == 200
     assert cancel_res.json()["status"] == "CANCELLED"
 
-    # 1.8 Cố gắng hủy đơn đã CONFIRMED -> Bị từ chối
+    # 1.8 Cố gắng hủy đơn của người khác -> Bị từ chối 403
     err_cancel_res = client.post(
         f"/api/v1/tailors/{order_id_guest}/cancel",
         headers={"Authorization": f"Bearer {cust_token}"},
@@ -335,17 +375,16 @@ def test_media_upload_permissions(client):
     admin_token = get_auth_token(client, "admin", "Admin@123456")
     _, cust_token, _ = create_customer_and_login(client)
 
-    # 4.1 Khách vãng lai upload ảnh mẫu thiết kế vào folder 'tailors' -> Cho phép
+    # 4.1 Khách vãng lai upload ảnh -> Bị chặn 401 Unauthorized
     sample_file = ("sample_design.jpg", make_jpg(), "image/jpeg")
     res_tailor_upload = client.post(
         "/api/v1/media/upload",
         files={"file": sample_file},
         data={"folder": "tailors", "alt_text": "Mẫu váy thiết kế riêng"},
     )
-    assert res_tailor_upload.status_code == 201
-    assert "uploads/tailors/" in res_tailor_upload.json()["url"]
+    assert res_tailor_upload.status_code == 401
 
-    # 4.2 Khách hàng thường upload ảnh đại diện vào 'avatars' -> Cho phép
+    # 4.2 Khách hàng thường upload ảnh đại diện vào 'avatars' -> 403 Forbidden
     avatar_file = ("my_avatar.png", make_png(), "image/png")
     res_avatar = client.post(
         "/api/v1/media/upload",
@@ -353,8 +392,8 @@ def test_media_upload_permissions(client):
         files={"file": avatar_file},
         data={"folder": "avatars"},
     )
-    assert res_avatar.status_code == 201
-    assert "uploads/avatars/" in res_avatar.json()["url"]
+    assert res_avatar.status_code == 403
+    assert res_avatar.json()["error_code"] == "INSUFFICIENT_ROLE"
 
     # 4.3 Khách hàng thường cố tình upload vào thư mục quản trị 'products/originals' -> 403 Forbidden
     prod_file = ("product.jpg", make_jpg(), "image/jpeg")

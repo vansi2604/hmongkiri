@@ -680,11 +680,12 @@ def test_conflicting_categories_non_overlapping_rentals_and_buyout_blocks_rental
 
 def test_custom_tailor_design_quote_before_payment_and_cancel_guard(workflow_client):
     client = workflow_client["client"]
+    admin_headers = _auth(workflow_client["admin_token"])
     staff_headers = _auth(workflow_client["staff_token"])
     cust_headers = _auth(workflow_client["customer_token"])
 
-    # Đặt mẫu thiết kế riêng ngoài danh sách (chưa có giá)
-    create_custom = client.post(
+    # 1. Không truyền product_id (mẫu thiết kế riêng ngoài danh sách) -> Bị từ chối 422
+    reject_custom = client.post(
         "/api/v1/tailors/",
         headers=cust_headers,
         json={
@@ -692,34 +693,80 @@ def test_custom_tailor_design_quote_before_payment_and_cancel_guard(workflow_cli
             "height": 165,
             "weight": 54,
             "payment_method": "VNPAY",
-            "notes": "Thiết kế theo ảnh gửi kèm",
+            "notes": "Thiết kế ngoài danh sách",
         },
     )
-    assert create_custom.status_code == 201
-    order = create_custom.json()
+    assert reject_custom.status_code == 422
+
+    # 2. Tạo sản phẩm may đo thuộc danh mục CUSTOM_TAILOR của cửa hàng
+    cats = _cat_map(client)
+    inactive_prod = client.post(
+        "/api/v1/products/",
+        headers=admin_headers,
+        json={
+            "name": "Áo Cưới Ngừng Kinh Doanh",
+            "price": 4500000,
+            "stock": 0,
+            "category_ids": [cats["CUSTOM_TAILOR"]["id"]],
+        },
+    ).json()
+    assert (
+        client.put(
+            f"/api/v1/products/{inactive_prod['id']}",
+            headers=admin_headers,
+            json={"is_active": False},
+        ).status_code
+        == 200
+    )
+    reject_inactive = client.post(
+        "/api/v1/tailors/",
+        headers=cust_headers,
+        json={
+            "product_id": inactive_prod["id"],
+            "height": 165,
+            "weight": 54,
+            "payment_method": "VNPAY",
+        },
+    )
+    assert reject_inactive.status_code == 400
+    assert reject_inactive.json()["error_code"] == "PRODUCT_NOT_FOR_TAILOR"
+
+    tailor_prod_res = client.post(
+        "/api/v1/products/",
+        headers=admin_headers,
+        json={
+            "name": "Áo Cưới Thổ Cẩm Thiết Kế Cửa Hàng",
+            "price": 5200000,
+            "stock": 0,
+            "category_ids": [cats["CUSTOM_TAILOR"]["id"]],
+            "primary_image_url": "/uploads/products/originals/ao-cuoi-store.jpg",
+        },
+    )
+    assert tailor_prod_res.status_code == 201
+    tailor_prod = tailor_prod_res.json()
+
+    # 3. Đặt may đo theo sản phẩm của cửa hàng -> tự lấy giá & ảnh từ sản phẩm
+    create_order = client.post(
+        "/api/v1/tailors/",
+        headers=cust_headers,
+        json={
+            "product_id": tailor_prod["id"],
+            "height": 165,
+            "weight": 54,
+            "payment_method": "VNPAY",
+            "notes": "Điều chỉnh eo nhẹ",
+        },
+    )
+    assert create_order.status_code == 201
+    order = create_order.json()
     order_id = order["id"]
-    assert order["total_amount"] == 0.0
+    assert order["product_id"] == tailor_prod["id"]
+    assert order["design_code"] == tailor_prod["slug"]
+    assert order["design_image_url"] == "/uploads/products/originals/ao-cuoi-store.jpg"
+    assert order["total_amount"] == 5200000.0
     assert order["status"] == "PENDING_PAYMENT"
 
-    # Chưa có giá -> không thể submit payment
-    no_price_pay = client.post(
-        f"/api/v1/tailors/{order_id}/submit-payment",
-        headers=cust_headers,
-        json={"payment_note": "Test"},
-    )
-    assert no_price_pay.status_code == 400
-    assert no_price_pay.json()["error_code"] == "TAILOR_PRICE_NOT_SET"
-
-    # Nhân viên báo giá -> đồng bộ total_amount
-    quote_res = client.patch(
-        f"/api/v1/tailors/{order_id}/status",
-        headers=staff_headers,
-        json={"estimated_price": 5200000, "staff_notes": "Đã báo giá trọn bộ"},
-    )
-    assert quote_res.status_code == 200
-    assert quote_res.json()["total_amount"] == 5200000.0
-
-    # Khách gửi thanh toán -> nhân viên xác nhận -> may -> giao
+    # 4. Khách gửi thanh toán -> nhân viên xác nhận -> chuyển sang MEASURING -> chặn tự hủy
     assert (
         client.post(
             f"/api/v1/tailors/{order_id}/submit-payment",

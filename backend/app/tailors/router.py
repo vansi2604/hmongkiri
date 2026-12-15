@@ -47,11 +47,11 @@ router = APIRouter(
     "/",
     response_model=TailorOrderResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="[Khách hàng / Vãng lai] Gửi yêu cầu đặt may đo trang phục",
+    summary="[Khách hàng / Vãng lai] Gửi yêu cầu đặt may đo trang phục theo mẫu cửa hàng",
     description=(
-        "Khách hàng điền thông tin cá nhân (họ tên, SĐT, địa chỉ giao hàng), số đo (chiều cao, cân nặng, các vòng), "
-        "kèm sản phẩm may đo (product_id thuộc CUSTOM_TAILOR) hoặc mẫu thiết kế riêng. "
-        "Đơn được lưu ở trạng thái PENDING_PAYMENT để khách hàng thanh toán trước giá trang phục trước khi xưởng tiến hành may và giao hàng."
+        "Khách hàng chọn mẫu thiết kế may đo của cửa hàng (`product_id` thuộc danh mục `CUSTOM_TAILOR`), "
+        "điền thông tin liên hệ (họ tên, SĐT, địa chỉ giao hàng) và số đo cơ thể (chiều cao, cân nặng, các vòng). "
+        "Đơn được tạo với giá cố định của sản phẩm ở trạng thái `PENDING_PAYMENT` để khách hàng thanh toán trước trước khi xưởng tiến hành may và giao hàng."
     ),
 )
 def create_order(
@@ -151,7 +151,7 @@ def get_order(
     "/{order_id}/submit-payment",
     response_model=TailorOrderResponse,
     summary="[Khách hàng / Vãng lai] Xác nhận đã chuyển khoản thanh toán trước",
-    description="Khách hàng gửi thông tin chuyển khoản / ảnh biên lai để nhân viên đối soát trước khi xưởng tiến hành may.",
+    description="Khách hàng gửi thông tin / mã giao dịch chuyển khoản để nhân viên đối soát trước khi xưởng tiến hành may.",
 )
 def submit_payment(
     order_id: int,

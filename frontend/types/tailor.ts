@@ -78,9 +78,8 @@ export interface TailorOrderCreatePayload {
   customer_address?: string;
   height?: number;
   weight?: number;
-  product_id?: number;
+  product_id: number;
   design_code?: string;
-  design_image_url?: string;
   payment_method?: TailorPaymentMethod;
   measurements?: MeasurementDetail;
   notes?: string;
