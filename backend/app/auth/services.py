@@ -369,6 +369,33 @@ def update_customer_profile(
 
     profile_fields = ["full_name", "avatar_url", "gender", "date_of_birth", "address"]
     update_data = profile_in.model_dump(exclude_unset=True)
+    if "avatar_url" in update_data:
+        raw_avatar = update_data["avatar_url"]
+        normalized_avatar = str(raw_avatar).strip() if raw_avatar is not None else ""
+        if not normalized_avatar:
+            update_data["avatar_url"] = None
+        else:
+            update_data["avatar_url"] = normalized_avatar
+            if normalized_avatar != (profile.avatar_url or ""):
+                from app.media.models import MediaFile
+                from app.media.schemas import MediaFolder, MediaType
+
+                roles, _ = extract_roles_and_permissions(user)
+                is_staff_or_admin = "ROLE_ADMIN" in roles or "ROLE_STAFF" in roles
+                media_stmt = select(MediaFile).where(
+                    MediaFile.url == normalized_avatar,
+                    MediaFile.media_type == MediaType.IMAGE.value,
+                    MediaFile.folder != MediaFolder.PAYMENT_PROOFS.value,
+                )
+                if not is_staff_or_admin:
+                    media_stmt = media_stmt.where(MediaFile.is_avatar_allowed.is_(True))
+                matched_media = db.scalar(media_stmt)
+                if not matched_media:
+                    raise BadRequestException(
+                        message="Ảnh đại diện bạn chọn chưa được quản trị viên cho phép sử dụng.",
+                        error_code="AVATAR_NOT_ALLOWED",
+                    )
+
     for field in profile_fields:
         if field in update_data:
             setattr(profile, field, update_data[field])

@@ -79,6 +79,12 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
     'Chỉ có thể xác nhận đã giao khi trang phục đã may xong hoặc đang giao.',
   CONFLICTING_SERVICE_CATEGORIES:
     'Không thể gắn đồng thời danh mục Chỉ bán (FOR_SALE) và Cho thuê (FOR_RENT) trên cùng sản phẩm.',
+  AVATAR_NOT_ALLOWED:
+    'Ảnh đại diện bạn chọn chưa được quản trị viên cho phép sử dụng.',
+  INVALID_AVATAR_MEDIA:
+    'Chỉ hình ảnh hợp lệ mới có thể dùng làm ảnh đại diện.',
+  PRIVATE_MEDIA_NOT_ALLOWED_FOR_AVATAR:
+    'Tệp chứng từ riêng tư không thể dùng làm ảnh đại diện công khai.',
   VALIDATION_ERROR: 'Dữ liệu không đúng định dạng. Vui lòng kiểm tra lại các trường thông tin.',
 };
 

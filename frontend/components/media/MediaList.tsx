@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { MediaFile, MediaType, formatBytes, formatDateTime } from '@/types/media';
 import { getImageUrl } from '@/lib/api-client';
 import { useResolvedMediaUrl } from '@/lib/use-resolved-media-url';
+import { mediaService } from '@/services/media.service';
 
 function MediaListThumb({ file }: { file: MediaFile }) {
   const isVideo = file.media_type === MediaType.VIDEO;
@@ -27,6 +28,8 @@ interface MediaListProps {
   onSelect: (file: MediaFile, multi: boolean) => void;
   onOpenPreview?: (file: MediaFile) => void;
   onQuickCopy?: (file: MediaFile) => void;
+  onToggleAvatarAllowed?: (file: MediaFile) => void;
+  onRequestDelete?: (file: MediaFile) => void;
 }
 
 export function MediaList({
@@ -36,6 +39,8 @@ export function MediaList({
   onSelect,
   onOpenPreview,
   onQuickCopy,
+  onToggleAvatarAllowed,
+  onRequestDelete,
 }: MediaListProps) {
   const [copiedId, setCopiedId] = useState<number | null>(null);
 
@@ -79,6 +84,7 @@ export function MediaList({
             <th className="py-2.5 px-3">Định dạng</th>
             <th className="py-2.5 px-3">Dung lượng</th>
             <th className="py-2.5 px-3">Chú thích Alt SEO</th>
+            {onToggleAvatarAllowed && <th className="py-2.5 px-3 text-center">Avatar KH</th>}
             <th className="py-2.5 px-3">Ngày tải lên</th>
             <th className="py-2.5 px-3 text-right">Thao tác</th>
           </tr>
@@ -142,6 +148,31 @@ export function MediaList({
                   {file.alt_text || <span className="text-stone-300">Chưa thiết lập</span>}
                 </td>
 
+                {/* Avatar KH */}
+                {onToggleAvatarAllowed && (
+                  <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                    {file.media_type === MediaType.IMAGE && !mediaService.isPrivateUrl(file.url) ? (
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={file.is_avatar_allowed}
+                          onChange={() => onToggleAvatarAllowed(file)}
+                          className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-600 cursor-pointer"
+                        />
+                        <span
+                          className={`text-[10px] font-bold ${
+                            file.is_avatar_allowed ? 'text-emerald-700' : 'text-stone-400'
+                          }`}
+                        >
+                          {file.is_avatar_allowed ? 'Cho phép' : 'Tắt'}
+                        </span>
+                      </label>
+                    ) : (
+                      <span className="text-[10px] text-stone-300">—</span>
+                    )}
+                  </td>
+                )}
+
                 {/* Ngày tạo */}
                 <td className="py-2.5 px-3 text-stone-500 text-[11px]">
                   {formatDateTime(file.created_at)}
@@ -169,6 +200,19 @@ export function MediaList({
                         title="Xem chi tiết"
                       >
                         🔍 Xem
+                      </button>
+                    )}
+                    {onRequestDelete && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRequestDelete(file);
+                        }}
+                        className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-md text-[11px] font-semibold"
+                        title="Xóa tệp vĩnh viễn"
+                      >
+                        🗑️ Xóa
                       </button>
                     )}
                   </div>

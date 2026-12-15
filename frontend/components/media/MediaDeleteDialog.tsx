@@ -5,7 +5,7 @@ import { MediaFile } from '@/types/media';
 
 interface MediaDeleteDialogProps {
   isOpen: boolean;
-  file: MediaFile | null;
+  files: MediaFile[];
   isDeleting: boolean;
   conflictMessage?: string | null;
   onClose: () => void;
@@ -14,14 +14,16 @@ interface MediaDeleteDialogProps {
 
 export function MediaDeleteDialog({
   isOpen,
-  file,
+  files,
   isDeleting,
   conflictMessage,
   onClose,
   onConfirm,
 }: MediaDeleteDialogProps) {
-  if (!isOpen || !file) return null;
+  if (!isOpen || files.length === 0) return null;
 
+  const isBulk = files.length > 1;
+  const singleFile = files[0];
   const isConflict = Boolean(conflictMessage);
 
   return (
@@ -36,7 +38,9 @@ export function MediaDeleteDialog({
             <h3 className="text-base font-bold text-stone-900">
               {isConflict
                 ? 'Tệp đang được sử dụng trên website!'
-                : 'Xác nhận xóa tệp vĩnh viễn?'}
+                : isBulk
+                  ? `Xác nhận xóa vĩnh viễn ${files.length} tệp?`
+                  : 'Xác nhận xóa tệp vĩnh viễn?'}
             </h3>
             <p className="text-xs text-stone-500 mt-0.5">
               {isConflict
@@ -47,22 +51,33 @@ export function MediaDeleteDialog({
         </div>
 
         {/* Thông tin tệp sắp xóa */}
-        <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-stone-500">Tên tệp:</span>
-            <span className="font-semibold text-stone-900 truncate max-w-50">
-              {file.filename}
-            </span>
+        {isBulk ? (
+          <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs space-y-1.5 max-h-40 overflow-y-auto">
+            {files.map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-stone-900 truncate">{item.filename}</span>
+                <span className="font-mono text-stone-500 shrink-0">#{item.id}</span>
+              </div>
+            ))}
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-stone-500">Thư mục:</span>
-            <span className="font-mono text-stone-700">{file.folder}</span>
+        ) : (
+          <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-stone-500">Tên tệp:</span>
+              <span className="font-semibold text-stone-900 truncate max-w-50">
+                {singleFile.filename}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-stone-500">Thư mục:</span>
+              <span className="font-mono text-stone-700">{singleFile.folder}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-stone-500">Mã ID:</span>
+              <span className="text-stone-700 font-mono">#{singleFile.id}</span>
+            </div>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-stone-500">Mã ID:</span>
-            <span className="text-stone-700 font-mono">#{file.id}</span>
-          </div>
-        </div>
+        )}
 
         {/* Chi tiết xung đột hoặc cảnh báo chung */}
         {isConflict ? (

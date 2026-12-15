@@ -1,20 +1,18 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { mediaService } from "@/services/media.service";
 import { getErrorMessage } from "@/lib/errors";
-import { MediaFolder, validatePublicImageFile } from "@/types/media";
+import { MediaFile } from "@/types/media";
 
 export default function ProfilePage() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading, updateProfile, logout, isStaffOrAdmin } =
     useAuth();
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Profile fields state
   const [fullName, setFullName] = useState("");
@@ -29,7 +27,12 @@ export default function ProfilePage() {
   // UI state
   const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
-  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
+  const [allowedAvatars, setAllowedAvatars] = useState<MediaFile[]>([]);
+  const [isLoadingAvatars, setIsLoadingAvatars] = useState(false);
+  const [selectedAvatarUrl, setSelectedAvatarUrl] = useState<string>("");
+  const [isSavingAvatar, setIsSavingAvatar] = useState(false);
+  const [avatarModalError, setAvatarModalError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -51,39 +54,40 @@ export default function ProfilePage() {
     return () => clearTimeout(timer);
   }, [user]);
 
-  // Upload Avatar
-  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const validationError = validatePublicImageFile(file, 5);
-    if (validationError) {
-      setFeedback({
-        type: "error",
-        message: validationError,
-      });
-      e.target.value = "";
-      return;
+  // Open Avatar Picker Modal & fetch allowed avatars
+  const handleOpenAvatarModal = async () => {
+    setIsAvatarModalOpen(true);
+    setSelectedAvatarUrl(avatarUrl);
+    setAvatarModalError(null);
+    setIsLoadingAvatars(true);
+    try {
+      const list = await mediaService.getAllowedAvatars();
+      setAllowedAvatars(list);
+    } catch (err) {
+      setAvatarModalError(getErrorMessage(err, "Không thể tải danh sách ảnh đại diện."));
+    } finally {
+      setIsLoadingAvatars(false);
     }
+  };
 
-    setIsUploadingAvatar(true);
+  const handleSaveSelectedAvatar = async (nextUrl: string | null) => {
+    setIsSavingAvatar(true);
+    setAvatarModalError(null);
     setFeedback(null);
     try {
-      const media = await mediaService.upload(file, MediaFolder.AVATARS);
-      await updateProfile({ avatar_url: media.url });
-      setAvatarUrl(media.url);
+      await updateProfile({ avatar_url: nextUrl ?? "" });
+      setAvatarUrl(nextUrl ?? "");
+      setIsAvatarModalOpen(false);
       setFeedback({
         type: "success",
-        message: "Cập nhật ảnh đại diện thành công!",
+        message: nextUrl
+          ? "Cập nhật ảnh đại diện thành công!"
+          : "Đã gỡ ảnh đại diện về mặc định.",
       });
     } catch (err) {
-      setFeedback({
-        type: "error",
-        message: getErrorMessage(err, "Không thể tải lên ảnh đại diện."),
-      });
+      setAvatarModalError(getErrorMessage(err, "Không thể cập nhật ảnh đại diện."));
     } finally {
-      setIsUploadingAvatar(false);
-      e.target.value = "";
+      setIsSavingAvatar(false);
     }
   };
 
@@ -232,7 +236,12 @@ export default function ProfilePage() {
               <div className="absolute top-0 left-0 right-0 h-20 bg-gradient-to-r from-stone-900 to-amber-900" />
 
               <div className="relative pt-6">
-                <div className="relative w-24 h-24 mx-auto rounded-full ring-4 ring-white shadow-md overflow-hidden bg-stone-200 flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={handleOpenAvatarModal}
+                  title="Nhấn để chọn ảnh đại diện"
+                  className="group relative w-24 h-24 mx-auto rounded-full ring-4 ring-white shadow-md overflow-hidden bg-stone-200 flex items-center justify-center cursor-pointer focus:outline-none focus:ring-amber-500"
+                >
                   {avatarDisplayUrl ? (
                     <Image
                       src={avatarDisplayUrl}
@@ -247,33 +256,20 @@ export default function ProfilePage() {
                       {user.username.slice(0, 2)}
                     </span>
                   )}
-                  {isUploadingAvatar && (
-                    <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    </div>
-                  )}
-                </div>
+                  <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                    <span className="text-[11px] font-bold text-white px-2">Đổi ảnh</span>
+                  </div>
+                </button>
 
-                {/* Upload Button - chỉ cho phép Quản trị viên / Nhân viên */}
-                {isStaffOrAdmin && (
-                  <>
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      onChange={handleAvatarChange}
-                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={isUploadingAvatar}
-                      className="mt-3 text-xs text-amber-800 hover:text-amber-900 font-semibold cursor-pointer underline underline-offset-2"
-                    >
-                      {isUploadingAvatar ? "Đang tải ảnh..." : "Đổi ảnh đại diện"}
-                    </button>
-                  </>
-                )}
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleOpenAvatarModal}
+                    className="text-xs text-amber-800 hover:text-amber-900 font-semibold cursor-pointer underline underline-offset-2"
+                  >
+                    Chọn ảnh đại diện
+                  </button>
+                </div>
 
                 <h2 className="text-lg font-bold text-stone-900 mt-2">
                   {user.profile?.full_name || user.username}
@@ -493,6 +489,146 @@ export default function ProfilePage() {
           </div>
         </div>
       </div>
+      {/* Modal chọn Avatar cho phép */}
+      {isAvatarModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/60 backdrop-blur-xs"
+          onClick={() => !isSavingAvatar && setIsAvatarModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl border border-stone-200 shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-serif font-black text-stone-900">
+                  Chọn Ảnh Đại Diện
+                </h3>
+                <p className="text-xs text-stone-500">
+                  Chọn một trong các ảnh đại diện đã được quản trị viên cho phép sử dụng.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingAvatar}
+                onClick={() => setIsAvatarModalOpen(false)}
+                className="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 flex items-center justify-center text-sm font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto flex-1 space-y-4">
+              {avatarModalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                  ⚠️ {avatarModalError}
+                </div>
+              )}
+
+              {isLoadingAvatars ? (
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-4">
+                  {Array.from({ length: 8 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="aspect-square rounded-2xl bg-stone-200 animate-pulse"
+                    />
+                  ))}
+                </div>
+              ) : allowedAvatars.length === 0 ? (
+                <div className="py-12 text-center space-y-2">
+                  <div className="w-14 h-14 mx-auto rounded-full bg-stone-100 flex items-center justify-center text-2xl">
+                    🖼️
+                  </div>
+                  <p className="text-sm font-semibold text-stone-700">
+                    Chưa có ảnh đại diện nào được mở chọn
+                  </p>
+                  <p className="text-xs text-stone-500">
+                    Quản trị viên chưa thiết lập danh sách ảnh đại diện cho phép.
+                  </p>
+                  {isStaffOrAdmin && (
+                    <Link
+                      href="/dashboard_control/media"
+                      className="inline-block mt-2 px-4 py-2 rounded-xl bg-stone-900 hover:bg-amber-800 text-white text-xs font-bold transition-colors"
+                    >
+                      Mở Thư viện Media → Tab Ảnh đại diện
+                    </Link>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-4">
+                  {allowedAvatars.map((item) => {
+                    const isPicked = selectedAvatarUrl === item.url;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSelectedAvatarUrl(item.url)}
+                        className={`group relative aspect-square rounded-2xl overflow-hidden border-2 transition-all cursor-pointer bg-stone-100 ${
+                          isPicked
+                            ? "border-amber-700 ring-2 ring-amber-600/30 shadow-md"
+                            : "border-stone-200 hover:border-amber-500"
+                        }`}
+                        title={item.alt_text || item.filename}
+                      >
+                        <Image
+                          src={mediaService.getImageUrl(item.url)}
+                          alt={item.alt_text || item.filename}
+                          fill
+                          unoptimized
+                          className="object-cover group-hover:scale-105 transition-transform"
+                          sizes="160px"
+                        />
+                        {isPicked && (
+                          <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-amber-700 text-white flex items-center justify-center text-xs font-black shadow-xs">
+                            ✓
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-4 border-t border-stone-100 bg-stone-50 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                {avatarUrl && (
+                  <button
+                    type="button"
+                    disabled={isSavingAvatar}
+                    onClick={() => void handleSaveSelectedAvatar(null)}
+                    className="px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200 cursor-pointer disabled:opacity-50"
+                  >
+                    Gỡ ảnh hiện tại
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSavingAvatar}
+                  onClick={() => setIsAvatarModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-200 rounded-xl cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    isSavingAvatar ||
+                    !selectedAvatarUrl ||
+                    selectedAvatarUrl === avatarUrl
+                  }
+                  onClick={() => void handleSaveSelectedAvatar(selectedAvatarUrl)}
+                  className="px-5 py-2 text-xs font-bold text-white bg-stone-900 hover:bg-amber-800 rounded-xl shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isSavingAvatar ? "Đang lưu..." : "Lưu Ảnh Đại Diện"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

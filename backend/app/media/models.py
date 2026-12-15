@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, Integer, String
+from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
@@ -15,6 +15,7 @@ class MediaFile(Base):
     # Phân cấp thư mục lưu trữ (products/originals, products/thumbnails, tailors, banners, avatars, videos/products)
     folder: Mapped[str] = mapped_column(String(100), default="products/originals", index=True)
     media_type: Mapped[str] = mapped_column(String(20), default="IMAGE", index=True)  # IMAGE, VIDEO
+    is_avatar_allowed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     
     file_type: Mapped[str] = mapped_column(String(100), nullable=False)
     file_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

@@ -61,16 +61,42 @@ export const mediaService = {
   },
 
   /**
-   * Lấy danh sách media có lọc theo folder, loại media và phân trang skip/limit
+   * Lấy danh sách media có lọc theo folder, loại media, quyền avatar và phân trang skip/limit
    */
   async getList(params?: MediaListParams): Promise<MediaFile[]> {
     const response = await apiClient.get<MediaFile[]>('/media/list', {
       params: {
         folder: params?.folder || undefined,
         media_type: params?.media_type || undefined,
+        is_avatar_allowed:
+          typeof params?.is_avatar_allowed === 'boolean' ? params.is_avatar_allowed : undefined,
+        exclude_private:
+          typeof params?.exclude_private === 'boolean' ? params.exclude_private : undefined,
         skip: params?.skip ?? 0,
         limit: params?.limit ?? 50,
       },
+    });
+    return response.data || [];
+  },
+
+  /**
+   * Lấy danh sách hình ảnh đã được quản trị viên cho phép khách hàng chọn làm avatar
+   */
+  async getAllowedAvatars(): Promise<MediaFile[]> {
+    const response = await apiClient.get<MediaFile[]>('/media/avatars');
+    return response.data || [];
+  },
+
+  /**
+   * Cập nhật hàng loạt quyền chọn làm avatar cho khách hàng (Admin/Staff)
+   */
+  async bulkUpdateAvatarAllowed(
+    mediaIds: number[],
+    isAvatarAllowed: boolean
+  ): Promise<MediaFile[]> {
+    const response = await apiClient.patch<MediaFile[]>('/media/avatar-allowed', {
+      media_ids: mediaIds,
+      is_avatar_allowed: isAvatarAllowed,
     });
     return response.data || [];
   },
@@ -106,5 +132,22 @@ export const mediaService = {
     await apiClient.delete(`/media/${mediaId}`, {
       params: force ? { force: true } : undefined,
     });
+  },
+
+  /**
+   * Xóa hàng loạt tệp tin vĩnh viễn khỏi Database và ổ đĩa server
+   */
+  async bulkDelete(
+    mediaIds: number[],
+    force = false
+  ): Promise<{ deleted_ids: number[]; deleted_count: number }> {
+    const response = await apiClient.post<{ deleted_ids: number[]; deleted_count: number }>(
+      '/media/bulk-delete',
+      {
+        media_ids: mediaIds,
+        force,
+      }
+    );
+    return response.data;
   },
 };

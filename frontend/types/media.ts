@@ -28,6 +28,7 @@ export interface MediaFile {
   url: string;
   folder: MediaFolder | string;
   media_type: MediaType | string;
+  is_avatar_allowed: boolean;
   file_type: string;
   file_size: number;
   alt_text?: string | null;
@@ -37,12 +38,15 @@ export interface MediaFile {
 // 4. Payload cập nhật thông tin Media
 export interface MediaUpdateRequest {
   alt_text?: string;
+  is_avatar_allowed?: boolean;
 }
 
 // 5. Query parameters khi lấy danh sách media
 export interface MediaListParams {
   folder?: MediaFolder | string;
   media_type?: MediaType | string;
+  is_avatar_allowed?: boolean;
+  exclude_private?: boolean;
   skip?: number;
   limit?: number;
 }

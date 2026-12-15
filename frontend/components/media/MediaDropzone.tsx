@@ -200,10 +200,16 @@ export function MediaDropzone({
             <p className="text-sm sm:text-base font-semibold text-stone-900">
               {isDragActive
                 ? 'Thả tệp vào đây để tải lên ngay...'
-                : 'Kéo thả ảnh hoặc video vào đây, hoặc bấm để duyệt tệp'}
+                : isVideoFolder
+                  ? 'Kéo thả video vào đây, hoặc bấm để chọn tệp video'
+                  : 'Kéo thả hình ảnh vào đây, hoặc bấm để chọn tệp ảnh'}
             </p>
             <p className="text-xs text-stone-500">
-              Đích tải lên: <span className="font-semibold text-amber-800">{currentFolder}</span> • Tối đa {maxMb}MB mỗi tệp
+              Đích lưu trữ:{' '}
+              <span className="font-semibold text-amber-800">
+                {isVideoFolder ? 'Kho Video tập trung' : 'Kho Ảnh tập trung'}
+              </span>{' '}
+              • Tối đa {maxMb}MB mỗi tệp
             </p>
           </div>
 

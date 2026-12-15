@@ -13,6 +13,8 @@ interface MediaCardProps {
   onSelect: (file: MediaFile, multi: boolean) => void;
   onOpenPreview?: (file: MediaFile) => void;
   onQuickCopy?: (file: MediaFile) => void;
+  onToggleAvatarAllowed?: (file: MediaFile) => void;
+  onRequestDelete?: (file: MediaFile) => void;
 }
 
 export function MediaCard({
@@ -21,6 +23,8 @@ export function MediaCard({
   onSelect,
   onOpenPreview,
   onQuickCopy,
+  onToggleAvatarAllowed,
+  onRequestDelete,
 }: MediaCardProps) {
   const [copied, setCopied] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
@@ -105,14 +109,19 @@ export function MediaCard({
         </div>
 
         {/* Badge Loại file & Dung lượng ở góc trên bên phải */}
-        <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1">
+        <div className="absolute top-2.5 right-2.5 z-20 flex flex-col items-end gap-1">
           <span className="px-1.5 py-0.5 rounded-md bg-stone-900/70 text-white text-[10px] font-semibold backdrop-blur-xs">
             {formatBytes(file.file_size)}
           </span>
+          {file.is_avatar_allowed && (
+            <span className="px-1.5 py-0.5 rounded-md bg-emerald-600/90 text-white text-[10px] font-bold shadow-xs">
+              👤 Avatar
+            </span>
+          )}
         </div>
 
-        {/* Hover Action Bar: Copy link & Xem trước phóng to */}
-        <div className="absolute inset-x-0 bottom-0 z-20 p-2 bg-linear-to-t from-stone-950/80 via-stone-950/40 to-transparent flex items-center justify-between opacity-0 group-hover:opacity-100 transition-opacity">
+        {/* Hover Action Bar: Copy link, Avatar toggle & Xem trước phóng to */}
+        <div className="absolute inset-x-0 bottom-0 z-20 p-2 bg-linear-to-t from-stone-950/80 via-stone-950/40 to-transparent flex items-center justify-between gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
           <button
             type="button"
             onClick={handleCopy}
@@ -122,19 +131,57 @@ export function MediaCard({
             {copied ? '✓ Đã chép' : '📋 Link'}
           </button>
 
-          {onOpenPreview && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenPreview(file);
-              }}
-              className="px-2 py-1 bg-stone-800/90 hover:bg-stone-800 text-white rounded-md text-[11px] font-bold shadow-xs transition-colors"
-              title="Phóng to xem chi tiết"
-            >
-              🔍 Xem
-            </button>
-          )}
+          <div className="flex items-center gap-1">
+            {onToggleAvatarAllowed && !isVideo && !isPrivate && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleAvatarAllowed(file);
+                }}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold shadow-xs transition-colors ${
+                  file.is_avatar_allowed
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-white/90 hover:bg-white text-stone-800'
+                }`}
+                title={
+                  file.is_avatar_allowed
+                    ? 'Đang cho phép làm Avatar (nhấn để gỡ)'
+                    : 'Cho phép khách chọn làm Avatar'
+                }
+              >
+                {file.is_avatar_allowed ? '✓ Avatar' : '+ Avatar'}
+              </button>
+            )}
+
+            {onOpenPreview && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenPreview(file);
+                }}
+                className="px-2 py-1 bg-stone-800/90 hover:bg-stone-800 text-white rounded-md text-[11px] font-bold shadow-xs transition-colors"
+                title="Phóng to xem chi tiết"
+              >
+                🔍 Xem
+              </button>
+            )}
+
+            {onRequestDelete && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRequestDelete(file);
+                }}
+                className="px-2 py-1 bg-rose-600/95 hover:bg-rose-700 text-white rounded-md text-[11px] font-bold shadow-xs transition-colors"
+                title="Xóa tệp vĩnh viễn"
+              >
+                🗑️
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

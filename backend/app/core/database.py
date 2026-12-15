@@ -109,6 +109,8 @@ def init_db() -> None:
                         conn.execute(text("ALTER TABLE media_files ADD COLUMN folder VARCHAR(100) DEFAULT 'products/originals'"))
                     if "media_type" not in cols:
                         conn.execute(text("ALTER TABLE media_files ADD COLUMN media_type VARCHAR(20) DEFAULT 'IMAGE'"))
+                    if "is_avatar_allowed" not in cols:
+                        conn.execute(text("ALTER TABLE media_files ADD COLUMN is_avatar_allowed BOOLEAN NOT NULL DEFAULT 0"))
 
                 # 2. Migrate product_categories (thêm is_system)
                 res_cats = conn.execute(text("PRAGMA table_info(product_categories)"))
@@ -134,6 +136,11 @@ def init_db() -> None:
                     conn.execute(text("ALTER TABLE products ALTER COLUMN category DROP NOT NULL"))
                 if max_len is not None and max_len < 140:
                     conn.execute(text("ALTER TABLE products ALTER COLUMN category TYPE VARCHAR(140)"))
+            conn.execute(
+                text(
+                    "ALTER TABLE media_files ADD COLUMN IF NOT EXISTS is_avatar_allowed BOOLEAN NOT NULL DEFAULT FALSE"
+                )
+            )
 
 
 def get_db() -> Generator[Session, None, None]:

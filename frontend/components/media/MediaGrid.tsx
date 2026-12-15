@@ -11,6 +11,8 @@ interface MediaGridProps {
   onSelect: (file: MediaFile, multi: boolean) => void;
   onOpenPreview?: (file: MediaFile) => void;
   onQuickCopy?: (file: MediaFile) => void;
+  onToggleAvatarAllowed?: (file: MediaFile) => void;
+  onRequestDelete?: (file: MediaFile) => void;
 }
 
 export function MediaGrid({
@@ -20,6 +22,8 @@ export function MediaGrid({
   onSelect,
   onOpenPreview,
   onQuickCopy,
+  onToggleAvatarAllowed,
+  onRequestDelete,
 }: MediaGridProps) {
   // Trạng thái đang tải (Loading Skeleton)
   if (isLoading) {
@@ -68,6 +72,8 @@ export function MediaGrid({
           onSelect={onSelect}
           onOpenPreview={onOpenPreview}
           onQuickCopy={onQuickCopy}
+          onToggleAvatarAllowed={onToggleAvatarAllowed}
+          onRequestDelete={onRequestDelete}
         />
       ))}
     </div>

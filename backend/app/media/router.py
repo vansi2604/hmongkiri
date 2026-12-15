@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -14,9 +14,20 @@ from app.core.exceptions import (
     ErrorResponse,
     NotFoundException,
 )
-from app.media.schemas import MediaFolder, MediaResponse, MediaStorageStats, MediaUpdate
+from app.media.schemas import (
+    MediaAvatarBulkUpdate,
+    MediaBulkDeleteRequest,
+    MediaBulkDeleteResponse,
+    MediaFolder,
+    MediaResponse,
+    MediaStorageStats,
+    MediaUpdate,
+)
 from app.media.services import (
+    bulk_delete_media_files,
+    bulk_update_avatar_allowed,
     delete_media_file,
+    get_allowed_avatar_media,
     get_media_by_id,
     get_media_files,
     get_media_storage_stats,
@@ -69,7 +80,6 @@ if HAS_MULTIPART:
         dependencies=[Depends(require_roles("ROLE_ADMIN", "ROLE_STAFF"))],
     )
     def upload_media(
-        background_tasks: BackgroundTasks,
         file: UploadFile = File(..., description="File hình ảnh hoặc video cần upload"),
         folder: MediaFolder = Form(
             MediaFolder.PRODUCTS_ORIGINALS,
@@ -83,7 +93,6 @@ if HAS_MULTIPART:
             folder=folder.value,
             alt_text=alt_text,
             db=db,
-            background_tasks=background_tasks,
         )
 else:
     @router.post(
@@ -102,17 +111,74 @@ else:
     "/list",
     response_model=List[MediaResponse],
     summary="[Admin/Staff] Danh sách tệp media",
-    description="Hỗ trợ lọc theo thư mục phân cấp & loại tệp (IMAGE / VIDEO), kèm phân trang.",
+    description="Hỗ trợ lọc theo thư mục phân cấp, loại tệp (IMAGE / VIDEO) và trạng thái cho phép làm avatar, kèm phân trang.",
     dependencies=[Depends(require_roles("ROLE_ADMIN", "ROLE_STAFF"))],
 )
 def list_media(
     folder: Optional[str] = Query(None, description="Lọc theo thư mục phân cấp (vd: products/originals, banners,...)"),
     media_type: Optional[str] = Query(None, description="Lọc theo loại: IMAGE hoặc VIDEO"),
+    is_avatar_allowed: Optional[bool] = Query(None, description="Lọc theo ảnh được phép làm avatar"),
+    exclude_private: bool = Query(False, description="Loại trừ thư mục chứng từ riêng tư"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
-    return get_media_files(db=db, folder=folder, media_type=media_type, skip=skip, limit=limit)
+    return get_media_files(
+        db=db,
+        folder=folder,
+        media_type=media_type,
+        is_avatar_allowed=is_avatar_allowed,
+        exclude_private=exclude_private,
+        skip=skip,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/avatars",
+    response_model=List[MediaResponse],
+    summary="[Đã đăng nhập] Danh sách ảnh đại diện được phép lựa chọn",
+    description="Trả về danh sách hình ảnh công khai đã được Quản trị viên hoặc Nhân viên cho phép khách hàng chọn làm avatar.",
+    dependencies=[Depends(get_current_user)],
+)
+def list_allowed_avatars(db: Session = Depends(get_db)):
+    return get_allowed_avatar_media(db=db)
+
+
+@router.patch(
+    "/avatar-allowed",
+    response_model=List[MediaResponse],
+    summary="[Admin/Staff] Cập nhật hàng loạt quyền chọn làm avatar",
+    description="Cho phép hoặc gỡ bỏ quyền dùng làm ảnh đại diện khách hàng cho danh sách tệp media đã chọn.",
+    dependencies=[Depends(require_roles("ROLE_ADMIN", "ROLE_STAFF"))],
+)
+def bulk_toggle_avatar_allowed(
+    payload: MediaAvatarBulkUpdate,
+    db: Session = Depends(get_db),
+):
+    return bulk_update_avatar_allowed(
+        db=db,
+        media_ids=payload.media_ids,
+        is_avatar_allowed=payload.is_avatar_allowed,
+    )
+
+
+@router.post(
+    "/bulk-delete",
+    response_model=MediaBulkDeleteResponse,
+    summary="[Admin/Staff] Xóa vĩnh viễn hàng loạt tệp media",
+    description="Xóa nhiều tệp media cùng lúc khỏi cơ sở dữ liệu và ổ đĩa (hỗ trợ force=true để gỡ liên kết).",
+    dependencies=[Depends(require_roles("ROLE_ADMIN", "ROLE_STAFF"))],
+)
+def bulk_remove_media(
+    payload: MediaBulkDeleteRequest,
+    db: Session = Depends(get_db),
+):
+    return bulk_delete_media_files(
+        db=db,
+        media_ids=payload.media_ids,
+        force=payload.force,
+    )
 
 
 @router.get(

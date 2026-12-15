@@ -299,8 +299,16 @@ def test_private_payment_proof_rbac_and_isolation(media_client):
     staff_res = client.get(payload["url"], headers=_auth(media_client["staff_token"]))
     assert staff_res.status_code == 200
 
+    # 5. Bộ lọc exclude_private=true không trả về chứng từ riêng tư
+    public_list_res = client.get(
+        "/api/v1/media/list?exclude_private=true",
+        headers=_auth(media_client["staff_token"]),
+    )
+    assert public_list_res.status_code == 200
+    assert all(item["folder"] != MediaFolder.PAYMENT_PROOFS.value for item in public_list_res.json())
 
-def test_pillow_exif_strip_orientation_and_product_webp_variants(media_client):
+
+def test_pillow_exif_strip_orientation_without_extra_webp_variants(media_client):
     client: TestClient = media_client["client"]
     raw_bytes = _make_jpeg_bytes(width=800, height=400, with_exif=True)
 
@@ -321,7 +329,7 @@ def test_pillow_exif_strip_orientation_and_product_webp_variants(media_client):
             assert processed.size == (400, 800)
             assert len(processed.getexif()) == 0
 
-        # TestClient chạy BackgroundTasks xong trước khi thoát context request
+        # Đã tắt tự sinh biến thể _thumb.webp / _zoom.webp để 1 ảnh upload = 1 bản ghi duy nhất
         thumbs = list(
             db.scalars(
                 select(MediaFile).where(MediaFile.folder == MediaFolder.PRODUCTS_THUMBNAILS.value)
@@ -332,12 +340,8 @@ def test_pillow_exif_strip_orientation_and_product_webp_variants(media_client):
                 select(MediaFile).where(MediaFile.folder == MediaFolder.PRODUCTS_ZOOMS.value)
             ).all()
         )
-        assert len(thumbs) == 1
-        assert len(zooms) == 1
-        assert thumbs[0].file_type == "image/webp"
-        assert zooms[0].file_type == "image/webp"
-        with Image.open(thumbs[0].file_path) as thumb_img:
-            assert thumb_img.size == (600, 600)
+        assert len(thumbs) == 0
+        assert len(zooms) == 0
 
 
 def test_delete_media_in_use_returns_409_and_force_deletes(media_client):
@@ -422,3 +426,200 @@ def test_cleanup_orphan_media_respects_grace_period_and_references(media_client)
         assert db.get(MediaFile, ids[0]) is not None
         assert db.get(MediaFile, ids[1]) is not None
         assert db.get(MediaFile, ids[2]) is None
+
+
+def test_admin_curated_avatars_and_customer_selection(media_client):
+    client: TestClient = media_client["client"]
+    staff_headers = _auth(media_client["staff_token"])
+    admin_headers = _auth(media_client["admin_token"])
+    cust_headers = _auth(media_client["customer_token"])
+
+    # 1. Staff upload 2 ảnh vào avatars và 1 ảnh riêng tư vào private/payment-proofs
+    av1 = client.post(
+        "/api/v1/media/upload",
+        data={"folder": MediaFolder.AVATARS.value, "alt_text": "Avatar 1"},
+        files={"file": ("av1.png", _make_png_bytes(), "image/png")},
+        headers=staff_headers,
+    ).json()
+    av2 = client.post(
+        "/api/v1/media/upload",
+        data={"folder": MediaFolder.AVATARS.value, "alt_text": "Avatar 2"},
+        files={"file": ("av2.png", _make_png_bytes(), "image/png")},
+        headers=staff_headers,
+    ).json()
+    priv = client.post(
+        "/api/v1/media/upload",
+        data={"folder": MediaFolder.PAYMENT_PROOFS.value},
+        files={"file": ("priv.png", _make_png_bytes(), "image/png")},
+        headers=staff_headers,
+    ).json()
+    assert av1["is_avatar_allowed"] is False
+
+    # 2. Khách hàng chưa đăng nhập gọi /media/avatars -> 401; khách hàng thường không được sửa quyền avatar -> 403
+    assert client.get("/api/v1/media/avatars").status_code == 401
+    assert (
+        client.patch(
+            "/api/v1/media/avatar-allowed",
+            headers=cust_headers,
+            json={"media_ids": [av1["id"]], "is_avatar_allowed": True},
+        ).status_code
+        == 403
+    )
+
+    # 3. Không cho phép đánh dấu tệp riêng tư làm avatar công khai
+    bad_priv = client.put(
+        f"/api/v1/media/{priv['id']}",
+        headers=admin_headers,
+        json={"is_avatar_allowed": True},
+    )
+    assert bad_priv.status_code == 400
+    assert bad_priv.json()["error_code"] == "PRIVATE_MEDIA_NOT_ALLOWED_FOR_AVATAR"
+
+    # 4. Staff tích chọn av1 cho phép làm avatar
+    allow_av1 = client.put(
+        f"/api/v1/media/{av1['id']}",
+        headers=staff_headers,
+        json={"is_avatar_allowed": True},
+    )
+    assert allow_av1.status_code == 200
+    assert allow_av1.json()["is_avatar_allowed"] is True
+
+    # Lọc danh sách avatar cho phép
+    allowed_res = client.get("/api/v1/media/avatars", headers=cust_headers)
+    assert allowed_res.status_code == 200
+    allowed_ids = [item["id"] for item in allowed_res.json()]
+    assert allowed_ids == [av1["id"]]
+
+    # 5. Khách hàng cố chọn av2 (chưa được cho phép) hoặc URL ngoài -> 400 AVATAR_NOT_ALLOWED
+    bad_pick = client.put(
+        "/api/v1/auth/me/profile",
+        headers=cust_headers,
+        json={"avatar_url": av2["url"]},
+    )
+    assert bad_pick.status_code == 400
+    assert bad_pick.json()["error_code"] == "AVATAR_NOT_ALLOWED"
+
+    ext_pick = client.put(
+        "/api/v1/auth/me/profile",
+        headers=cust_headers,
+        json={"avatar_url": "https://evil.example.com/x.png"},
+    )
+    assert ext_pick.status_code == 400
+    assert ext_pick.json()["error_code"] == "AVATAR_NOT_ALLOWED"
+
+    # 6. Khách hàng chọn av1 (đã được cho phép) -> 200 OK
+    ok_pick = client.put(
+        "/api/v1/auth/me/profile",
+        headers=cust_headers,
+        json={"avatar_url": av1["url"]},
+    )
+    assert ok_pick.status_code == 200
+    assert ok_pick.json()["profile"]["avatar_url"] == av1["url"]
+
+    # 7. Admin bulk bật av2 và gỡ av1; av2 vẫn không bị xóa nhầm khi chưa ai chọn
+    bulk_on = client.patch(
+        "/api/v1/media/avatar-allowed",
+        headers=admin_headers,
+        json={"media_ids": [av2["id"]], "is_avatar_allowed": True},
+    )
+    assert bulk_on.status_code == 200
+    assert bulk_on.json()[0]["is_avatar_allowed"] is True
+
+    # Xóa av2 khi đang trong danh sách avatar cho phép -> 409 Conflict
+    del_av2 = client.delete(f"/api/v1/media/{av2['id']}", headers=admin_headers)
+    assert del_av2.status_code == 409
+
+    # Khách hàng có thể gỡ avatar về mặc định ("")
+    clear_pick = client.put(
+        "/api/v1/auth/me/profile",
+        headers=cust_headers,
+        json={"avatar_url": ""},
+    )
+    assert clear_pick.status_code == 200
+    assert clear_pick.json()["profile"]["avatar_url"] is None
+
+
+def test_bulk_delete_media_with_conflict_and_force(media_client):
+    client: TestClient = media_client["client"]
+    admin_headers = _auth(media_client["admin_token"])
+    cust_headers = _auth(media_client["customer_token"])
+
+    # Upload 3 ảnh: 2 ảnh bình thường, 1 ảnh được cho phép làm avatar
+    m1 = client.post(
+        "/api/v1/media/upload",
+        headers=admin_headers,
+        files={"file": ("b1.png", _make_png_bytes(), "image/png")},
+        data={"folder": MediaFolder.BANNERS.value},
+    ).json()
+    m2 = client.post(
+        "/api/v1/media/upload",
+        headers=admin_headers,
+        files={"file": ("b2.png", _make_png_bytes(), "image/png")},
+        data={"folder": MediaFolder.BANNERS.value},
+    ).json()
+    m3 = client.post(
+        "/api/v1/media/upload",
+        headers=admin_headers,
+        files={"file": ("av_bulk.png", _make_png_bytes(), "image/png")},
+        data={"folder": MediaFolder.AVATARS.value},
+    ).json()
+
+    assert client.put(
+        f"/api/v1/media/{m3['id']}",
+        headers=admin_headers,
+        json={"is_avatar_allowed": True},
+    ).status_code == 200
+
+    # Khách hàng không được gọi bulk-delete -> 403
+    assert (
+        client.post(
+            "/api/v1/media/bulk-delete",
+            headers=cust_headers,
+            json={"media_ids": [m1["id"], m2["id"]], "force": False},
+        ).status_code
+        == 403
+    )
+
+    # Bulk delete 2 ảnh không bị tham chiếu -> 200 OK
+    ok_res = client.post(
+        "/api/v1/media/bulk-delete",
+        headers=admin_headers,
+        json={"media_ids": [m1["id"], m2["id"]], "force": False},
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["deleted_count"] == 2
+    assert set(ok_res.json()["deleted_ids"]) == {m1["id"], m2["id"]}
+
+    # Upload thêm 1 ảnh nữa và bulk delete kèm m3 (đang is_avatar_allowed=True) với force=False -> 409 Conflict
+    m4 = client.post(
+        "/api/v1/media/upload",
+        headers=admin_headers,
+        files={"file": ("b4.png", _make_png_bytes(), "image/png")},
+        data={"folder": MediaFolder.BANNERS.value},
+    ).json()
+
+    conflict_res = client.post(
+        "/api/v1/media/bulk-delete",
+        headers=admin_headers,
+        json={"media_ids": [m3["id"], m4["id"]], "force": False},
+    )
+    assert conflict_res.status_code == 409
+    assert conflict_res.json()["error_code"] == "MEDIA_IN_USE"
+
+    # Vẫn còn nguyên trên DB vì giao dịch bị chặn trước khi xóa
+    with media_client["SessionLocal"]() as db:
+        assert db.get(MediaFile, m3["id"]) is not None
+        assert db.get(MediaFile, m4["id"]) is not None
+
+    # Bulk delete với force=True -> 200 OK và xóa sạch cả DB lẫn file trên đĩa
+    force_res = client.post(
+        "/api/v1/media/bulk-delete",
+        headers=admin_headers,
+        json={"media_ids": [m3["id"], m4["id"]], "force": True},
+    )
+    assert force_res.status_code == 200
+    assert force_res.json()["deleted_count"] == 2
+
+    with media_client["SessionLocal"]() as db:
+        assert db.get(MediaFile, m3["id"]) is None
+        assert db.get(MediaFile, m4["id"]) is None

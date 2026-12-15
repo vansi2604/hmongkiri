@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { MediaFile, MediaType, formatBytes, formatDateTime } from '@/types/media';
 import { getImageUrl } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/errors';
 import { useResolvedMediaUrl } from '@/lib/use-resolved-media-url';
 import { mediaService } from '@/services/media.service';
 
@@ -10,7 +11,7 @@ interface MediaInspectorProps {
   file: MediaFile | null;
   onClose: () => void;
   onFileUpdated: (updatedFile: MediaFile) => void;
-  onRequestDelete: (file: MediaFile) => void;
+  onRequestDelete?: (file: MediaFile) => void;
   onOpenPreview: (file: MediaFile) => void;
   className?: string;
 }
@@ -25,6 +26,7 @@ export function MediaInspector({
 }: MediaInspectorProps) {
   const [altText, setAltText] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
+  const [isTogglingAvatar, setIsTogglingAvatar] = useState(false);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const resolvedUrl = useResolvedMediaUrl(file?.media_type === MediaType.VIDEO ? null : file?.url);
@@ -55,7 +57,31 @@ export function MediaInspector({
   }
 
   const isVideo = file.media_type === MediaType.VIDEO;
+  const isPrivate = mediaService.isPrivateUrl(file.url);
+  const canUseAsAvatar = !isVideo && !isPrivate;
   const fullUrl = getImageUrl(file.url);
+
+  const handleToggleAvatarAllowed = async () => {
+    if (!canUseAsAvatar || isTogglingAvatar) return;
+    setIsTogglingAvatar(true);
+    setUpdateMessage(null);
+    try {
+      const updated = await mediaService.update(file.id, {
+        is_avatar_allowed: !file.is_avatar_allowed,
+      });
+      onFileUpdated(updated);
+      setUpdateMessage(
+        updated.is_avatar_allowed
+          ? 'Đã cho phép khách hàng chọn ảnh này làm Avatar!'
+          : 'Đã gỡ ảnh này khỏi danh sách Avatar khách hàng.'
+      );
+      setTimeout(() => setUpdateMessage(null), 3000);
+    } catch (err: unknown) {
+      setUpdateMessage(getErrorMessage(err, 'Không thể cập nhật quyền Avatar.'));
+    } finally {
+      setIsTogglingAvatar(false);
+    }
+  };
 
   const handleCopyUrl = () => {
     navigator.clipboard.writeText(fullUrl);
@@ -178,6 +204,29 @@ export function MediaInspector({
           </div>
         </div>
 
+        {/* Cho phép làm Avatar khách hàng */}
+        {canUseAsAvatar && (
+          <div className="p-3 rounded-xl border border-stone-200 bg-stone-50/80 space-y-1.5">
+            <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <div>
+                <span className="text-xs font-bold text-stone-900 block">
+                  👤 Cho phép làm Avatar
+                </span>
+                <span className="text-[11px] text-stone-500">
+                  Khách hàng có thể chọn ảnh này trong Hồ sơ cá nhân
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={file.is_avatar_allowed}
+                disabled={isTogglingAvatar}
+                onChange={handleToggleAvatarAllowed}
+                className="w-4 h-4 rounded border-stone-300 text-emerald-600 focus:ring-emerald-600 cursor-pointer"
+              />
+            </label>
+          </div>
+        )}
+
         {/* Form Chỉnh Sửa Alt Text */}
         <form onSubmit={handleSaveAltText} className="space-y-2 pt-3 border-t border-stone-100">
           <div className="flex items-center justify-between">
@@ -215,15 +264,17 @@ export function MediaInspector({
       </div>
 
       {/* Vùng Nguy Hiểm: Xóa tệp vĩnh viễn */}
-      <div className="pt-6 border-t border-stone-100 mt-6">
-        <button
-          type="button"
-          onClick={() => onRequestDelete(file)}
-          className="w-full py-2 px-3 border border-rose-200 text-rose-700 hover:bg-rose-50 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
-        >
-          <span>🗑️ Xóa Tệp Vĩnh Viễn</span>
-        </button>
-      </div>
+      {onRequestDelete && (
+        <div className="pt-6 border-t border-stone-100 mt-6">
+          <button
+            type="button"
+            onClick={() => onRequestDelete(file)}
+            className="w-full py-2 px-3 border border-rose-200 text-rose-700 hover:bg-rose-50 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+          >
+            <span>🗑️ Xóa Tệp Vĩnh Viễn</span>
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

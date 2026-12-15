@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import BackgroundTasks, UploadFile
+from fastapi import UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -17,7 +17,6 @@ from app.auth.models import CustomerProfile, User
 from app.auth.services import extract_roles_and_permissions
 from app.categories.models import ProductCategory
 from app.core.config import settings
-from app.core.database import SessionLocal
 from app.core.exceptions import (
     BadRequestException,
     ConflictException,
@@ -268,96 +267,11 @@ def _sanitize_and_orient_raster_image(file_path: str, ext: str) -> int:
     return os.path.getsize(file_path)
 
 
-def generate_product_image_variants(media_id: int, bind: Any = None) -> None:
-    """Tạo tự động biến thể WebP thumbnail (1:1) và zoom (nét cao) cho ảnh sản phẩm gốc."""
-    db: Session = Session(bind=bind) if bind is not None else SessionLocal()
-    created_paths: List[str] = []
-    try:
-        media = db.get(MediaFile, media_id)
-        if not media or media.folder != MediaFolder.PRODUCTS_ORIGINALS.value:
-            return
-        src_path = Path(media.file_path)
-        if not src_path.is_file():
-            return
-
-        with Image.open(src_path) as raw_img:
-            if getattr(raw_img, "is_animated", False):
-                return
-            transposed = ImageOps.exif_transpose(raw_img)
-            has_alpha = "A" in transposed.getbands() or (
-                transposed.mode == "P" and "transparency" in transposed.info
-            )
-            base_img = transposed.convert("RGBA" if has_alpha else "RGB")
-
-            stem = Path(media.filename).stem or src_path.stem
-
-            # 1. Biến thể thumbnail 1:1 (600x600 WebP)
-            thumb_img = ImageOps.fit(base_img, (600, 600), method=Image.Resampling.LANCZOS)
-            thumb_buf = io.BytesIO()
-            thumb_img.save(thumb_buf, format="WEBP", quality=85, method=6)
-            thumb_unique = f"{uuid.uuid4().hex}.webp"
-            thumb_path, thumb_size = storage_backend.save_bytes(
-                data=thumb_buf.getvalue(),
-                folder=MediaFolder.PRODUCTS_THUMBNAILS.value,
-                filename=thumb_unique,
-                is_private=False,
-            )
-            created_paths.append(thumb_path)
-
-            thumb_media = MediaFile(
-                filename=f"{stem}_thumb.webp",
-                file_path=thumb_path,
-                url=storage_backend.get_url(MediaFolder.PRODUCTS_THUMBNAILS.value, thumb_unique, is_private=False),
-                folder=MediaFolder.PRODUCTS_THUMBNAILS.value,
-                media_type=MediaType.IMAGE.value,
-                file_type="image/webp",
-                file_size=thumb_size,
-                alt_text=media.alt_text,
-            )
-            db.add(thumb_media)
-
-            # 2. Biến thể zoom chi tiết (tối đa 1600x1600 WebP, giữ nguyên tỷ lệ)
-            zoom_img = base_img.copy()
-            zoom_img.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
-            zoom_buf = io.BytesIO()
-            zoom_img.save(zoom_buf, format="WEBP", quality=90, method=6)
-            zoom_unique = f"{uuid.uuid4().hex}.webp"
-            zoom_path, zoom_size = storage_backend.save_bytes(
-                data=zoom_buf.getvalue(),
-                folder=MediaFolder.PRODUCTS_ZOOMS.value,
-                filename=zoom_unique,
-                is_private=False,
-            )
-            created_paths.append(zoom_path)
-
-            zoom_media = MediaFile(
-                filename=f"{stem}_zoom.webp",
-                file_path=zoom_path,
-                url=storage_backend.get_url(MediaFolder.PRODUCTS_ZOOMS.value, zoom_unique, is_private=False),
-                folder=MediaFolder.PRODUCTS_ZOOMS.value,
-                media_type=MediaType.IMAGE.value,
-                file_type="image/webp",
-                file_size=zoom_size,
-                alt_text=media.alt_text,
-            )
-            db.add(zoom_media)
-
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        for path in created_paths:
-            storage_backend.delete(path)
-        logger.warning("Không thể tạo biến thể WebP cho media_id=%s: %s", media_id, exc)
-    finally:
-        db.close()
-
-
 def save_upload_file(
     file: UploadFile,
     folder: str,
     alt_text: Optional[str],
     db: Session,
-    background_tasks: Optional[BackgroundTasks] = None,
 ) -> MediaFile:
     """Lưu trữ tệp upload vào thư mục phân cấp an toàn, kiểm tra magic bytes/Pillow, xóa EXIF và lưu database."""
     if not file or not file.filename:
@@ -429,13 +343,6 @@ def save_upload_file(
         storage_backend.delete(destination_path)
         raise
 
-    if (
-        background_tasks is not None
-        and folder_clean == MediaFolder.PRODUCTS_ORIGINALS.value
-        and ext in _SANITIZABLE_IMAGE_EXTENSIONS
-    ):
-        background_tasks.add_task(generate_product_image_variants, media.id, bind=db.get_bind())
-
     return media
 
 
@@ -443,17 +350,51 @@ def get_media_files(
     db: Session,
     folder: Optional[str] = None,
     media_type: Optional[str] = None,
+    is_avatar_allowed: Optional[bool] = None,
+    exclude_private: bool = False,
     skip: int = 0,
     limit: int = 50,
 ) -> List[MediaFile]:
-    """Lấy danh sách các tệp media có bộ lọc theo folder và media_type."""
+    """Lấy danh sách các tệp media có bộ lọc theo folder, media_type, quyền avatar và phạm vi công khai."""
     stmt = select(MediaFile)
     if folder:
         stmt = stmt.where(MediaFile.folder == folder.strip("/"))
     if media_type:
         stmt = stmt.where(MediaFile.media_type == media_type.upper())
+    if is_avatar_allowed is not None:
+        stmt = stmt.where(MediaFile.is_avatar_allowed == is_avatar_allowed)
+    if exclude_private:
+        stmt = stmt.where(MediaFile.folder.notin_(PRIVATE_STORAGE_FOLDERS))
     stmt = stmt.order_by(MediaFile.id.desc()).offset(skip).limit(limit)
     return list(db.scalars(stmt).all())
+
+
+def get_allowed_avatar_media(db: Session) -> List[MediaFile]:
+    """Lấy danh sách hình ảnh công khai được quản trị viên cho phép dùng làm avatar."""
+    stmt = (
+        select(MediaFile)
+        .where(
+            MediaFile.is_avatar_allowed.is_(True),
+            MediaFile.media_type == MediaType.IMAGE.value,
+            MediaFile.folder.notin_(PRIVATE_STORAGE_FOLDERS),
+        )
+        .order_by(MediaFile.id.desc())
+    )
+    return list(db.scalars(stmt).all())
+
+
+def _validate_avatar_eligible(media: MediaFile) -> None:
+    """Đảm bảo tệp media đủ điều kiện dùng làm ảnh đại diện công khai cho khách hàng."""
+    if media.media_type != MediaType.IMAGE.value:
+        raise BadRequestException(
+            message=f"Tệp '{media.filename}' không phải hình ảnh nên không thể dùng làm ảnh đại diện.",
+            error_code="INVALID_AVATAR_MEDIA",
+        )
+    if media.folder in PRIVATE_STORAGE_FOLDERS:
+        raise BadRequestException(
+            message=f"Tệp '{media.filename}' nằm trong thư mục riêng tư nên không thể dùng làm ảnh đại diện công khai.",
+            error_code="PRIVATE_MEDIA_NOT_ALLOWED_FOR_AVATAR",
+        )
 
 
 def get_media_by_id(db: Session, media_id: int) -> Optional[MediaFile]:
@@ -544,7 +485,7 @@ def get_media_storage_stats(db: Session) -> MediaStorageStats:
 
 
 def update_media_file(db: Session, media_id: int, update_in: MediaUpdate) -> MediaFile:
-    """Cập nhật thông tin mô tả của tệp media."""
+    """Cập nhật thông tin mô tả và quyền dùng làm avatar của tệp media."""
     media = db.get(MediaFile, media_id)
     if not media:
         raise NotFoundException(
@@ -554,10 +495,41 @@ def update_media_file(db: Session, media_id: int, update_in: MediaUpdate) -> Med
 
     if update_in.alt_text is not None:
         media.alt_text = update_in.alt_text
+    if update_in.is_avatar_allowed is not None:
+        if update_in.is_avatar_allowed:
+            _validate_avatar_eligible(media)
+        media.is_avatar_allowed = update_in.is_avatar_allowed
 
     db.commit()
     db.refresh(media)
     return media
+
+
+def bulk_update_avatar_allowed(
+    db: Session,
+    media_ids: List[int],
+    is_avatar_allowed: bool,
+) -> List[MediaFile]:
+    """Cập nhật hàng loạt quyền sử dụng làm avatar cho danh sách media."""
+    unique_ids = list(dict.fromkeys(media_ids))
+    items = list(db.scalars(select(MediaFile).where(MediaFile.id.in_(unique_ids))).all())
+    if not items:
+        raise NotFoundException(
+            message="Không tìm thấy tệp media nào khớp với danh sách ID đã chọn.",
+            error_code="MEDIA_NOT_FOUND",
+        )
+
+    if is_avatar_allowed:
+        for media in items:
+            _validate_avatar_eligible(media)
+
+    for media in items:
+        media.is_avatar_allowed = is_avatar_allowed
+
+    db.commit()
+    for media in items:
+        db.refresh(media)
+    return items
 
 
 def find_media_references(db: Session, media: MediaFile) -> List[str]:
@@ -591,6 +563,9 @@ def find_media_references(db: Session, media: MediaFile) -> List[str]:
     ) or 0
     if avatar_count > 0:
         refs.append(f"{avatar_count} hồ sơ người dùng (avatar)")
+
+    if media.is_avatar_allowed:
+        refs.append("danh sách ảnh đại diện cho phép khách hàng chọn")
 
     tailor_count = db.scalar(
         select(func.count(TailorOrder.id)).where(TailorOrder.design_image_url == media.url)
@@ -782,3 +757,52 @@ def delete_media_file(db: Session, media_id: int, force: bool = False) -> bool:
     db.commit()
     storage_backend.delete(file_path)
     return True
+
+
+def bulk_delete_media_files(
+    db: Session,
+    media_ids: List[int],
+    force: bool = False,
+) -> Dict[str, Any]:
+    """Xóa vĩnh viễn hàng loạt tệp media khỏi cơ sở dữ liệu và ổ đĩa."""
+    unique_ids = list(dict.fromkeys(media_ids))
+    items = list(db.scalars(select(MediaFile).where(MediaFile.id.in_(unique_ids))).all())
+    found_ids = {m.id for m in items}
+    missing_ids = [mid for mid in unique_ids if mid not in found_ids]
+    if missing_ids:
+        raise NotFoundException(
+            message=f"Không tìm thấy tệp media với ID: {', '.join(str(i) for i in missing_ids)}.",
+            error_code="MEDIA_NOT_FOUND",
+        )
+
+    if not force:
+        conflict_parts: List[str] = []
+        for media in items:
+            refs = find_media_references(db, media)
+            if refs:
+                conflict_parts.append(f"#{media.id} ({media.filename}): {', '.join(refs)}")
+        if conflict_parts:
+            raise ConflictException(
+                message=(
+                    f"Không thể xóa hàng loạt vì có tệp đang được sử dụng: {'; '.join(conflict_parts)}. "
+                    "Vui lòng gỡ liên kết trước hoặc xác nhận buộc xóa."
+                ),
+                error_code="MEDIA_IN_USE",
+            )
+
+    file_paths = [m.file_path for m in items]
+    deleted_ids = [m.id for m in items]
+
+    for media in items:
+        if force:
+            _clear_media_references(db, media)
+        db.delete(media)
+
+    db.commit()
+    for file_path in file_paths:
+        storage_backend.delete(file_path)
+
+    return {
+        "deleted_ids": deleted_ids,
+        "deleted_count": len(deleted_ids),
+    }
