@@ -1,22 +1,66 @@
 "use client";
 
 import React from 'react';
-import { MEDIA_FOLDERS_CONFIG } from '@/types/media';
+import {
+  MEDIA_FOLDERS_CONFIG,
+  MediaStorageStats,
+  formatBytes,
+} from '@/types/media';
 
 interface MediaSidebarProps {
   selectedFolder: string | null;
   onSelectFolder: (folder: string | null) => void;
+  stats?: MediaStorageStats | null;
   className?: string;
 }
 
 export function MediaSidebar({
   selectedFolder,
   onSelectFolder,
+  stats,
   className = '',
 }: MediaSidebarProps) {
   const productFolders = MEDIA_FOLDERS_CONFIG.filter((f) => f.group === 'products');
   const tailorFolders = MEDIA_FOLDERS_CONFIG.filter((f) => f.group === 'tailors');
   const marketingFolders = MEDIA_FOLDERS_CONFIG.filter((f) => f.group === 'marketing');
+
+  const totalBytes = stats?.total_bytes ?? 0;
+  const totalFiles = stats?.total_files ?? 0;
+  const activeFolderBytes = selectedFolder
+    ? stats?.by_folder?.[selectedFolder] ?? 0
+    : totalBytes;
+  const activeSharePercent =
+    totalBytes > 0 ? Math.min(100, Math.round((activeFolderBytes * 100) / totalBytes)) : 0;
+
+  const renderFolderButton = (folder: (typeof MEDIA_FOLDERS_CONFIG)[number]) => {
+    const isActive = selectedFolder === folder.key;
+    const folderBytes = stats?.by_folder?.[folder.key];
+    return (
+      <button
+        key={folder.key}
+        type="button"
+        onClick={() => onSelectFolder(folder.key)}
+        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors text-left ${
+          isActive
+            ? 'bg-amber-100/70 text-amber-950 font-bold border border-amber-200'
+            : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 truncate">
+          <span className="text-base">{folder.icon}</span>
+          <span className="truncate">{folder.label}</span>
+        </div>
+        <span
+          className="text-[10px] px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-500 shrink-0"
+          title={`Giới hạn tối đa ${folder.maxSizeMB}MB/tệp`}
+        >
+          {typeof folderBytes === 'number' && folderBytes > 0
+            ? formatBytes(folderBytes)
+            : `${folder.maxSizeMB}MB`}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <aside
@@ -49,6 +93,17 @@ export function MediaSidebar({
               <span className="text-base">🗂️</span>
               <span>Tất cả tệp tin</span>
             </div>
+            {stats && (
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-md ${
+                  selectedFolder === null
+                    ? 'bg-stone-700 text-stone-100'
+                    : 'bg-stone-100 text-stone-500'
+                }`}
+              >
+                {totalFiles}
+              </span>
+            )}
           </button>
         </div>
 
@@ -58,29 +113,7 @@ export function MediaSidebar({
             Sản phẩm & Vải Thổ Cẩm
           </span>
           <div className="space-y-0.5 pt-1">
-            {productFolders.map((folder) => {
-              const isActive = selectedFolder === folder.key;
-              return (
-                <button
-                  key={folder.key}
-                  type="button"
-                  onClick={() => onSelectFolder(folder.key)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors text-left ${
-                    isActive
-                      ? 'bg-amber-100/70 text-amber-950 font-bold border border-amber-200'
-                      : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 truncate">
-                    <span className="text-base">{folder.icon}</span>
-                    <span className="truncate">{folder.label}</span>
-                  </div>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-500">
-                    {folder.maxSizeMB}MB
-                  </span>
-                </button>
-              );
-            })}
+            {productFolders.map(renderFolderButton)}
           </div>
         </div>
 
@@ -90,29 +123,7 @@ export function MediaSidebar({
             Khách Hàng & May Đo
           </span>
           <div className="space-y-0.5 pt-1">
-            {tailorFolders.map((folder) => {
-              const isActive = selectedFolder === folder.key;
-              return (
-                <button
-                  key={folder.key}
-                  type="button"
-                  onClick={() => onSelectFolder(folder.key)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors text-left ${
-                    isActive
-                      ? 'bg-amber-100/70 text-amber-950 font-bold border border-amber-200'
-                      : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 truncate">
-                    <span className="text-base">{folder.icon}</span>
-                    <span className="truncate">{folder.label}</span>
-                  </div>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-500">
-                    {folder.maxSizeMB}MB
-                  </span>
-                </button>
-              );
-            })}
+            {tailorFolders.map(renderFolderButton)}
           </div>
         </div>
 
@@ -122,44 +133,34 @@ export function MediaSidebar({
             Chiến Dịch & Truyền Thông
           </span>
           <div className="space-y-0.5 pt-1">
-            {marketingFolders.map((folder) => {
-              const isActive = selectedFolder === folder.key;
-              return (
-                <button
-                  key={folder.key}
-                  type="button"
-                  onClick={() => onSelectFolder(folder.key)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors text-left ${
-                    isActive
-                      ? 'bg-amber-100/70 text-amber-950 font-bold border border-amber-200'
-                      : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 truncate">
-                    <span className="text-base">{folder.icon}</span>
-                    <span className="truncate">{folder.label}</span>
-                  </div>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-500">
-                    {folder.maxSizeMB}MB
-                  </span>
-                </button>
-              );
-            })}
+            {marketingFolders.map(renderFolderButton)}
           </div>
         </div>
       </div>
 
-      {/* Thông tin lưu trữ đĩa tĩnh ảo (Storage Quota Indicator) */}
+      {/* Thống kê dung lượng thực tế từ GET /api/v1/media/stats */}
       <div className="pt-6 border-t border-stone-200 mt-6 space-y-2">
         <div className="flex items-center justify-between text-xs text-stone-500">
-          <span>Dung lượng máy chủ</span>
-          <span className="font-semibold text-stone-700">Ổ cứng cục bộ</span>
+          <span>{selectedFolder ? 'Thư mục đang xem' : 'Tổng dung lượng'}</span>
+          <span className="font-semibold text-stone-800">
+            {stats ? formatBytes(activeFolderBytes) : '--'}
+          </span>
         </div>
         <div className="w-full bg-stone-200 h-2 rounded-full overflow-hidden">
-          <div className="bg-amber-700 h-full w-2/5 rounded-full" />
+          <div
+            className="bg-amber-700 h-full rounded-full transition-all duration-300"
+            style={{ width: `${activeSharePercent}%` }}
+          />
         </div>
-        <p className="text-[11px] text-stone-400">
-          Lưu trữ tại <code className="text-stone-600">/uploads/...</code>
+        <p className="text-[11px] text-stone-400 flex items-center justify-between">
+          <span>
+            {stats
+              ? `${totalFiles} tệp • ${formatBytes(totalBytes)}`
+              : 'Đang tải thống kê...'}
+          </span>
+          {selectedFolder && stats && totalBytes > 0 && (
+            <span className="font-semibold text-stone-600">{activeSharePercent}%</span>
+          )}
         </p>
       </div>
     </aside>

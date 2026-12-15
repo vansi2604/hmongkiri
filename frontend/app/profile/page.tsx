@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { mediaService } from "@/services/media.service";
 import { getErrorMessage } from "@/lib/errors";
+import { MediaFolder, validatePublicImageFile } from "@/types/media";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -55,10 +56,20 @@ export default function ProfilePage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const validationError = validatePublicImageFile(file, 5);
+    if (validationError) {
+      setFeedback({
+        type: "error",
+        message: validationError,
+      });
+      e.target.value = "";
+      return;
+    }
+
     setIsUploadingAvatar(true);
     setFeedback(null);
     try {
-      const media = await mediaService.upload(file, "avatars");
+      const media = await mediaService.upload(file, MediaFolder.AVATARS);
       await updateProfile({ avatar_url: media.url });
       setAvatarUrl(media.url);
       setFeedback({
@@ -72,6 +83,7 @@ export default function ProfilePage() {
       });
     } finally {
       setIsUploadingAvatar(false);
+      e.target.value = "";
     }
   };
 
@@ -247,7 +259,7 @@ export default function ProfilePage() {
                   type="file"
                   ref={fileInputRef}
                   onChange={handleAvatarChange}
-                  accept="image/*"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                   className="hidden"
                 />
                 <button

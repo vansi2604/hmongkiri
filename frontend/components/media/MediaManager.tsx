@@ -4,9 +4,12 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   MediaFile,
   MediaFolder,
+  MediaStorageStats,
   MediaType,
   MediaListParams,
 } from '@/types/media';
+import { ApiError } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/errors';
 import { mediaService } from '@/services/media.service';
 import { MediaSidebar } from './MediaSidebar';
 import { MediaHeader } from './MediaHeader';
@@ -23,6 +26,8 @@ interface MediaManagerProps {
   onSelectFiles?: (files: MediaFile[]) => void;
   isPickerMode?: boolean;
   multipleSelection?: boolean;
+  externalSelectedIds?: number[];
+  refreshTrigger?: number;
 }
 
 export function MediaManager({
@@ -30,6 +35,8 @@ export function MediaManager({
   onSelectFiles,
   isPickerMode = false,
   multipleSelection = true,
+  externalSelectedIds,
+  refreshTrigger = 0,
 }: MediaManagerProps) {
   // 1. Quản lý Bộ lọc & Phân trang
   const [selectedFolder, setSelectedFolder] = useState<string | null>(initialFolder);
@@ -40,19 +47,30 @@ export function MediaManager({
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isDropzoneOpen, setIsDropzoneOpen] = useState(false);
 
-  // 2. Dữ liệu Media & Trạng thái tải
+  // 2. Dữ liệu Media & Thống kê dung lượng
   const [files, setFiles] = useState<MediaFile[]>([]);
+  const [stats, setStats] = useState<MediaStorageStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // 3. Selection & Inspector State
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selectedIds, setSelectedIds] = useState<number[]>(externalSelectedIds ?? []);
   const [activeFile, setActiveFile] = useState<MediaFile | null>(null);
 
   // 4. Modals State
   const [previewFile, setPreviewFile] = useState<MediaFile | null>(null);
   const [fileToDelete, setFileToDelete] = useState<MediaFile | null>(null);
+  const [deleteConflictMessage, setDeleteConflictMessage] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const fetchStats = useCallback(async () => {
+    try {
+      const data = await mediaService.getStats();
+      setStats(data);
+    } catch {
+      // Không chặn UI chính nếu thống kê tạm lỗi
+    }
+  }, []);
 
   // Fetch dữ liệu từ API Backend
   const fetchMediaList = useCallback(async () => {
@@ -67,14 +85,14 @@ export function MediaManager({
     };
 
     try {
-      const data = await mediaService.getList(params);
+      const [data] = await Promise.all([mediaService.getList(params), fetchStats()]);
       setFiles(data);
     } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : 'Không thể tải danh sách tệp tin');
+      setErrorMessage(getErrorMessage(err, 'Không thể tải danh sách tệp tin'));
     } finally {
       setIsLoading(false);
     }
-  }, [selectedFolder, selectedMediaType, skip, limit]);
+  }, [selectedFolder, selectedMediaType, skip, limit, fetchStats]);
 
   useEffect(() => {
     let ignore = false;
@@ -87,13 +105,17 @@ export function MediaManager({
       };
 
       try {
-        const data = await mediaService.getList(params);
+        const [data, statsData] = await Promise.all([
+          mediaService.getList(params),
+          mediaService.getStats().catch(() => null),
+        ]);
         if (!ignore) {
           setFiles(data);
+          if (statsData) setStats(statsData);
         }
       } catch (err: unknown) {
         if (!ignore) {
-          setErrorMessage((err as { message?: string })?.message || 'Không thể tải danh sách tệp tin');
+          setErrorMessage(getErrorMessage(err, 'Không thể tải danh sách tệp tin'));
         }
       } finally {
         if (!ignore) {
@@ -107,7 +129,16 @@ export function MediaManager({
     return () => {
       ignore = true;
     };
-  }, [selectedFolder, selectedMediaType, skip, limit]);
+  }, [selectedFolder, selectedMediaType, skip, limit, refreshTrigger]);
+
+  // Đồng bộ lựa chọn từ bên ngoài (vd MediaPickerModal sau khi vừa upload xong)
+  useEffect(() => {
+    if (!externalSelectedIds) return;
+    const timer = setTimeout(() => {
+      setSelectedIds(externalSelectedIds);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [externalSelectedIds]);
 
   // Reset skip về 0 khi đổi folder hoặc loại media
   const handleSelectFolder = (folder: string | null) => {
@@ -137,26 +168,51 @@ export function MediaManager({
     setActiveFile(file);
 
     if (isPickerMode && !multipleSelection) {
-      setSelectedIds([file.id]);
+      const nextIds = [file.id];
+      setSelectedIds(nextIds);
       if (onSelectFiles) onSelectFiles([file]);
       return;
     }
 
-    if (isMulti) {
-      setSelectedIds((prev) =>
-        prev.includes(file.id) ? prev.filter((id) => id !== file.id) : [...prev, file.id]
-      );
-    } else {
-      setSelectedIds([file.id]);
+    const nextIds = isMulti
+      ? selectedIds.includes(file.id)
+        ? selectedIds.filter((id) => id !== file.id)
+        : [...selectedIds, file.id]
+      : [file.id];
+
+    setSelectedIds(nextIds);
+    if (isPickerMode && onSelectFiles) {
+      const selectedMap = new Map<number, MediaFile>();
+      files.forEach((f) => {
+        if (nextIds.includes(f.id)) selectedMap.set(f.id, f);
+      });
+      if (nextIds.includes(file.id)) selectedMap.set(file.id, file);
+      onSelectFiles(nextIds.map((id) => selectedMap.get(id)).filter((x): x is MediaFile => Boolean(x)));
+    }
+  };
+
+  const handleClearSelection = () => {
+    setSelectedIds([]);
+    if (isPickerMode && onSelectFiles) {
+      onSelectFiles([]);
     }
   };
 
   // Cập nhật sau khi upload tệp mới
   const handleUploadSuccess = (newFiles: MediaFile[]) => {
-    setFiles((prev) => [...newFiles, ...prev]);
+    setFiles((prev) => {
+      const existingIds = new Set(newFiles.map((f) => f.id));
+      return [...newFiles, ...prev.filter((f) => !existingIds.has(f.id))];
+    });
     if (newFiles.length > 0) {
       setActiveFile(newFiles[0]);
+      if (isPickerMode) {
+        const picked = multipleSelection ? newFiles : newFiles.slice(0, 1);
+        setSelectedIds(picked.map((f) => f.id));
+        if (onSelectFiles) onSelectFiles(picked);
+      }
     }
+    void fetchStats();
   };
 
   // Cập nhật sau khi sửa alt_text
@@ -165,21 +221,34 @@ export function MediaManager({
     setActiveFile(updated);
   };
 
-  // Xóa tệp vĩnh viễn
-  const handleConfirmDelete = async () => {
+  // Xóa tệp vĩnh viễn (xử lý 409 Conflict khi tệp đang được tham chiếu)
+  const handleConfirmDelete = async (force = false) => {
     if (!fileToDelete) return;
     setIsDeleting(true);
 
     try {
-      await mediaService.delete(fileToDelete.id);
+      await mediaService.delete(fileToDelete.id, force);
       setFiles((prev) => prev.filter((f) => f.id !== fileToDelete.id));
       setSelectedIds((prev) => prev.filter((id) => id !== fileToDelete.id));
       if (activeFile?.id === fileToDelete.id) {
         setActiveFile(null);
       }
       setFileToDelete(null);
+      setDeleteConflictMessage(null);
+      void fetchStats();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Xóa tệp thất bại');
+      if (err instanceof ApiError && err.response?.status === 409 && !force) {
+        setDeleteConflictMessage(
+          getErrorMessage(
+            err,
+            'Tệp media này đang được sử dụng ở nơi khác. Bạn có muốn buộc xóa và gỡ liên kết không?'
+          )
+        );
+      } else {
+        setErrorMessage(getErrorMessage(err, 'Xóa tệp thất bại'));
+        setFileToDelete(null);
+        setDeleteConflictMessage(null);
+      }
     } finally {
       setIsDeleting(false);
     }
@@ -191,6 +260,7 @@ export function MediaManager({
       <MediaSidebar
         selectedFolder={selectedFolder}
         onSelectFolder={handleSelectFolder}
+        stats={stats}
       />
 
       {/* 2. Vùng Canvas Trung Tâm */}
@@ -207,7 +277,7 @@ export function MediaManager({
           onToggleDropzone={() => setIsDropzoneOpen((prev) => !prev)}
           onRefresh={fetchMediaList}
           selectedCount={selectedIds.length}
-          onClearSelection={() => setSelectedIds([])}
+          onClearSelection={handleClearSelection}
         />
 
         {/* Thông báo lỗi nếu có */}
@@ -273,7 +343,10 @@ export function MediaManager({
         file={activeFile}
         onClose={() => setActiveFile(null)}
         onFileUpdated={handleFileUpdated}
-        onRequestDelete={(f) => setFileToDelete(f)}
+        onRequestDelete={(f) => {
+          setDeleteConflictMessage(null);
+          setFileToDelete(f);
+        }}
         onOpenPreview={(f) => setPreviewFile(f)}
       />
 
@@ -289,7 +362,11 @@ export function MediaManager({
         isOpen={Boolean(fileToDelete)}
         file={fileToDelete}
         isDeleting={isDeleting}
-        onClose={() => setFileToDelete(null)}
+        conflictMessage={deleteConflictMessage}
+        onClose={() => {
+          setFileToDelete(null);
+          setDeleteConflictMessage(null);
+        }}
         onConfirm={handleConfirmDelete}
       />
     </div>

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { MediaFile, MediaType, formatBytes } from '@/types/media';
 import { getImageUrl } from '@/lib/api-client';
+import { useResolvedMediaUrl } from '@/lib/use-resolved-media-url';
 
 interface MediaPreviewModalProps {
   isOpen: boolean;
@@ -17,10 +18,12 @@ export function MediaPreviewModal({
 }: MediaPreviewModalProps) {
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [copied, setCopied] = useState(false);
+  const resolvedUrl = useResolvedMediaUrl(isOpen && file ? file.url : null);
 
   if (!isOpen || !file) return null;
 
   const fullUrl = getImageUrl(file.url);
+  const displayUrl = resolvedUrl || fullUrl;
   const isVideo = file.media_type === MediaType.VIDEO;
 
   const handleCopy = () => {
@@ -107,7 +110,7 @@ export function MediaPreviewModal({
         <div className="flex-1 overflow-auto flex items-center justify-center p-4 bg-stone-950/95 min-h-[400px]">
           {isVideo ? (
             <video
-              src={fullUrl}
+              src={displayUrl}
               controls
               autoPlay
               className="max-h-[70vh] max-w-full rounded-xl shadow-lg border border-stone-800"
@@ -115,7 +118,7 @@ export function MediaPreviewModal({
           ) : (
             <div className="overflow-auto max-h-[72vh] max-w-full flex items-center justify-center">
               <img
-                src={fullUrl}
+                src={displayUrl}
                 alt={file.alt_text || file.filename}
                 style={{
                   transform: `scale(${zoomLevel})`,

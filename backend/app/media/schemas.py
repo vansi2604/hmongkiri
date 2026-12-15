@@ -10,6 +10,7 @@ class MediaFolder(str, Enum):
     PRODUCTS_THUMBNAILS = "products/thumbnails"
     PRODUCTS_ZOOMS = "products/zooms"
     TAILORS = "tailors"
+    PAYMENT_PROOFS = "private/payment-proofs"
     BANNERS = "banners"
     AVATARS = "avatars"
     VIDEOS_PRODUCTS = "videos/products"
@@ -36,3 +37,9 @@ class MediaResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class MediaStorageStats(BaseModel):
+    total_files: int
+    total_bytes: int
+    by_folder: dict[str, int]

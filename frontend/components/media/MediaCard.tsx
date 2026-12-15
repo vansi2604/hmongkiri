@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import Image from 'next/image';
 import { MediaFile, MediaType, formatBytes } from '@/types/media';
 import { getImageUrl } from '@/lib/api-client';
+import { useResolvedMediaUrl } from '@/lib/use-resolved-media-url';
+import { mediaService } from '@/services/media.service';
 
 interface MediaCardProps {
   file: MediaFile;
@@ -24,8 +26,10 @@ export function MediaCard({
   const [imageLoaded, setImageLoaded] = useState(false);
   const isVideo = file.media_type === MediaType.VIDEO || file.file_type.startsWith('video');
   const isSvg = file.file_type === 'image/svg+xml' || file.url.toLowerCase().endsWith('.svg');
+  const isPrivate = mediaService.isPrivateUrl(file.url);
 
   const fullUrl = getImageUrl(file.url);
+  const displayUrl = useResolvedMediaUrl(file.url);
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -72,18 +76,20 @@ export function MediaCard({
             </div>
             <span className="text-[10px] font-bold text-stone-500 uppercase mt-1">Video</span>
           </div>
-        ) : (
+        ) : displayUrl ? (
           <Image
-            src={fullUrl}
+            src={displayUrl}
             alt={file.alt_text || file.filename}
             fill
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 200px"
-            unoptimized={isSvg}
+            unoptimized={isSvg || isPrivate}
             onLoad={() => setImageLoaded(true)}
             className={`relative z-10 object-cover transition-all duration-300 group-hover:scale-105 ${
               imageLoaded ? 'opacity-100' : 'opacity-0'
             }`}
           />
+        ) : (
+          <div className="relative z-10 text-[11px] text-stone-400">🔒</div>
         )}
 
         {/* Checkbox chọn ở góc trên bên trái */}

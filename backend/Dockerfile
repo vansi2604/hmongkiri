@@ -18,9 +18,9 @@ COPY app ./app
 COPY scripts ./scripts
 
 # Đảm bảo thư mục uploads tồn tại và thêm .venv vào PATH
-RUN mkdir -p /app/uploads
+RUN mkdir -p /app/uploads /app/uploads_private
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-2} --proxy-headers --forwarded-allow-ips=*"]

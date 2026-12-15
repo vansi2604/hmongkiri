@@ -114,6 +114,78 @@ const onRefreshFailed = (err: unknown) => {
   refreshSubscribers = [];
 };
 
+const refreshAccessTokenWithLock = async (): Promise<string> => {
+  if (isRefreshing) {
+    return new Promise<string>((resolve, reject) => {
+      subscribeTokenRefresh(resolve, reject);
+    });
+  }
+
+  isRefreshing = true;
+  try {
+    const refreshToken =
+      typeof window !== 'undefined' ? localStorage.getItem('refresh_token') : null;
+
+    if (!refreshToken) {
+      throw new Error('No refresh token available');
+    }
+
+    const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh-token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+
+    if (!refreshRes.ok) {
+      throw new Error('Refresh token expired');
+    }
+
+    const tokenData = (await refreshRes.json()) as TokenResponse;
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('access_token', tokenData.access_token);
+      if (tokenData.refresh_token) {
+        localStorage.setItem('refresh_token', tokenData.refresh_token);
+      }
+    }
+
+    onRefreshed(tokenData.access_token);
+    return tokenData.access_token;
+  } catch (refreshErr) {
+    onRefreshFailed(refreshErr);
+
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('refresh_token');
+      const publicPaths = ['/', '/login', '/register', '/tracking', '/products', '/tailors', '/rentals'];
+      const currentPath = window.location.pathname;
+      if (!publicPaths.some((p) => currentPath === p || currentPath.startsWith('/products/'))) {
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.href = `/login?redirect=${encodeURIComponent(currentPath)}`;
+      }
+    }
+
+    throw refreshErr;
+  } finally {
+    isRefreshing = false;
+  }
+};
+
+const parseXhrHeaders = (rawHeaders: string): Headers => {
+  const headers = new Headers();
+  rawHeaders
+    .trim()
+    .split(/[\r\n]+/)
+    .forEach((line) => {
+      const idx = line.indexOf(':');
+      if (idx > 0) {
+        const key = line.slice(0, idx).trim();
+        const val = line.slice(idx + 1).trim();
+        headers.append(key, val);
+      }
+    });
+  return headers;
+};
+
 /**
  * Hàm gọi API gốc với xử lý Bearer Token & Tự động Refresh Token khi 401
  */
@@ -187,79 +259,16 @@ async function baseFetch<T>(
 
     // 4. Nếu bị lỗi 401 Unauthorized -> Thực hiện Refresh Token
     if (response.status === 401 && !options._retry && !url.includes('/auth/refresh-token') && !url.includes('/auth/login')) {
-      if (isRefreshing) {
-        // Đang có request khác refresh, xếp hàng chờ
-        return new Promise<ApiResponse<T>>((resolve, reject) => {
-          subscribeTokenRefresh(
-            (newToken: string) => {
-              options._retry = true;
-              options.headers = {
-                ...options.headers,
-                Authorization: `Bearer ${newToken}`,
-              };
-              baseFetch<T>(url, options).then(resolve).catch(reject);
-            },
-            (err: unknown) => {
-              reject(err);
-            }
-          );
-        });
-      }
-
-      options._retry = true;
-      isRefreshing = true;
-
       try {
-        const refreshToken =
-          typeof window !== 'undefined' ? localStorage.getItem('refresh_token') : null;
-
-        if (!refreshToken) {
-          throw new Error('No refresh token available');
-        }
-
-        const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh-token`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refresh_token: refreshToken }),
-        });
-
-        if (!refreshRes.ok) {
-          throw new Error('Refresh token expired');
-        }
-
-        const tokenData = (await refreshRes.json()) as TokenResponse;
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('access_token', tokenData.access_token);
-          if (tokenData.refresh_token) {
-            localStorage.setItem('refresh_token', tokenData.refresh_token);
-          }
-        }
-
-        onRefreshed(tokenData.access_token);
-
-        // Gọi lại request ban đầu với token mới
-        headers['Authorization'] = `Bearer ${tokenData.access_token}`;
-        return baseFetch<T>(url, { ...options, headers });
-      } catch (refreshErr) {
-        onRefreshFailed(refreshErr);
-
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('refresh_token');
-          const publicPaths = ['/', '/login', '/register', '/tracking', '/products', '/tailors', '/rentals'];
-          const currentPath = window.location.pathname;
-          if (!publicPaths.some((p) => currentPath === p || currentPath.startsWith('/products/'))) {
-            // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-            window.location.href = `/login?redirect=${encodeURIComponent(currentPath)}`;
-          }
-        }
+        const newToken = await refreshAccessTokenWithLock();
+        headers['Authorization'] = `Bearer ${newToken}`;
+        return baseFetch<T>(url, { ...options, _retry: true, headers });
+      } catch {
         throw new ApiError(
           'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.',
           { data, status: response.status, statusText: response.statusText, headers: response.headers },
           options
         );
-      } finally {
-        isRefreshing = false;
       }
     }
 
@@ -282,6 +291,191 @@ async function baseFetch<T>(
 }
 
 /**
+ * Upload FormData qua XMLHttpRequest có theo dõi tiến trình % và dùng chung cơ chế Refresh Token khi 401
+ */
+async function uploadWithProgress<T>(
+  url: string,
+  formData: FormData,
+  onProgress?: (percent: number) => void,
+  config: RequestOptions = {}
+): Promise<ApiResponse<T>> {
+  if (typeof window === 'undefined') {
+    return baseFetch<T>(url, { method: 'POST', body: formData, ...config });
+  }
+
+  const requestBaseUrl = getRequestApiBaseUrl();
+  const fullUrl = new URL(
+    url.startsWith('http') ? url : `${requestBaseUrl}${url.startsWith('/') ? url : `/${url}`}`
+  );
+  if (config.params) {
+    Object.entries(config.params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) {
+        fullUrl.searchParams.append(key, String(value));
+      }
+    });
+  }
+
+  const executeXhr = (tokenOverride?: string): Promise<ApiResponse<T>> =>
+    new Promise<ApiResponse<T>>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', fullUrl.toString());
+
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        ...(config.headers || {}),
+      };
+      const token = tokenOverride ?? localStorage.getItem('access_token');
+      if (token && !headers['Authorization']) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      Object.entries(headers).forEach(([k, v]) => {
+        xhr.setRequestHeader(k, v);
+      });
+
+      if (onProgress) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            onProgress(Math.round((event.loaded * 100) / event.total));
+          }
+        };
+      }
+
+      xhr.onload = () => {
+        const resHeaders = parseXhrHeaders(xhr.getAllResponseHeaders());
+        const contentType = resHeaders.get('content-type') || '';
+        let parsedData: unknown = undefined;
+        const rawText = xhr.responseText || '';
+        if (rawText.trim()) {
+          if (contentType.includes('application/json')) {
+            try {
+              parsedData = JSON.parse(rawText);
+            } catch {
+              parsedData = rawText;
+            }
+          } else {
+            try {
+              parsedData = JSON.parse(rawText);
+            } catch {
+              parsedData = rawText;
+            }
+          }
+        }
+
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve({
+            data: parsedData as T,
+            status: xhr.status,
+            statusText: xhr.statusText,
+            headers: resHeaders,
+          });
+          return;
+        }
+
+        reject(
+          new ApiError(
+            (parsedData as { message?: string })?.message ||
+              `HTTP ${xhr.status}: ${xhr.statusText || 'Tải lên thất bại'}`,
+            {
+              data: parsedData,
+              status: xhr.status,
+              statusText: xhr.statusText,
+              headers: resHeaders,
+            },
+            config
+          )
+        );
+      };
+
+      xhr.onerror = () => {
+        reject(new ApiError('Mất kết nối mạng khi tải lên tệp tin.', undefined, config));
+      };
+
+      xhr.send(formData);
+    });
+
+  try {
+    return await executeXhr();
+  } catch (err) {
+    if (
+      err instanceof ApiError &&
+      err.response?.status === 401 &&
+      !config._retry
+    ) {
+      try {
+        const newToken = await refreshAccessTokenWithLock();
+        return await uploadWithProgress<T>(url, formData, onProgress, {
+          ...config,
+          _retry: true,
+          headers: {
+            ...(config.headers || {}),
+            Authorization: `Bearer ${newToken}`,
+          },
+        });
+      } catch {
+        throw new ApiError(
+          'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.',
+          err.response,
+          config
+        );
+      }
+    }
+    throw err;
+  }
+}
+
+/**
+ * Tải Blob từ endpoint cần xác thực (vd biên lai riêng tư) kèm tự động Refresh Token khi 401
+ */
+async function fetchProtectedBlob(url: string, config: RequestOptions = {}): Promise<Blob> {
+  const targetUrl = url.startsWith('http') ? url : getImageUrl(url);
+  const headers: Record<string, string> = {
+    ...(config.headers || {}),
+  };
+  if (typeof window !== 'undefined') {
+    const token = localStorage.getItem('access_token');
+    if (token && !headers['Authorization']) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+
+  const response = await fetch(targetUrl, {
+    ...config,
+    method: 'GET',
+    headers,
+  });
+
+  if (response.ok) {
+    return response.blob();
+  }
+
+  if (response.status === 401 && !config._retry) {
+    try {
+      const newToken = await refreshAccessTokenWithLock();
+      return fetchProtectedBlob(url, {
+        ...config,
+        _retry: true,
+        headers: {
+          ...(config.headers || {}),
+          Authorization: `Bearer ${newToken}`,
+        },
+      });
+    } catch {
+      throw new ApiError(
+        'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.',
+        { data: undefined, status: response.status, statusText: response.statusText, headers: response.headers },
+        config
+      );
+    }
+  }
+
+  throw new ApiError(
+    `Không thể tải tệp được bảo vệ (HTTP ${response.status})`,
+    { data: undefined, status: response.status, statusText: response.statusText, headers: response.headers },
+    config
+  );
+}
+
+/**
  * Object apiClient chuẩn hóa (Zero-dependency, tương thích chuẩn Axios API)
  */
 export const apiClient = {
@@ -296,6 +490,19 @@ export const apiClient = {
       body: isFormData ? (data as FormData) : JSON.stringify(data),
       ...config,
     });
+  },
+
+  upload<T>(
+    url: string,
+    formData: FormData,
+    onProgress?: (percent: number) => void,
+    config?: RequestOptions
+  ) {
+    return uploadWithProgress<T>(url, formData, onProgress, config);
+  },
+
+  fetchBlob(url: string, config?: RequestOptions) {
+    return fetchProtectedBlob(url, config);
   },
 
   put<T>(url: string, data?: unknown, config?: RequestOptions) {

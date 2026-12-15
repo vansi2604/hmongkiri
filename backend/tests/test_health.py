@@ -40,7 +40,19 @@ def test_list_orders_endpoint(client):
 
 
 def test_list_media_endpoint(client):
-    response = client.get("/api/v1/media/list")
+    unauth_response = client.get("/api/v1/media/list")
+    assert unauth_response.status_code == 401
+
+    login_res = client.post(
+        "/api/v1/auth/login",
+        data={"username": "admin", "password": "Admin@123456"},
+    )
+    assert login_res.status_code == 200
+    token = login_res.json()["access_token"]
+    response = client.get(
+        "/api/v1/media/list",
+        headers={"Authorization": f"Bearer {token}"},
+    )
     assert response.status_code == 200
     assert isinstance(response.json(), list)
 

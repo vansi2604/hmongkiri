@@ -37,6 +37,7 @@ venv.bak/
 
 # Uploaded Media files
 uploads/
+uploads_private/
 
 # Database files
 *.db

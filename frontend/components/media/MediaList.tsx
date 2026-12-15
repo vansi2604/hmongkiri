@@ -3,6 +3,22 @@
 import React, { useState } from 'react';
 import { MediaFile, MediaType, formatBytes, formatDateTime } from '@/types/media';
 import { getImageUrl } from '@/lib/api-client';
+import { useResolvedMediaUrl } from '@/lib/use-resolved-media-url';
+
+function MediaListThumb({ file }: { file: MediaFile }) {
+  const isVideo = file.media_type === MediaType.VIDEO;
+  const displayUrl = useResolvedMediaUrl(isVideo ? null : file.url);
+  if (isVideo) return <span className="text-sm">🎬</span>;
+  if (!displayUrl) return <span className="text-xs text-stone-400">🔒</span>;
+  return (
+    <img
+      src={displayUrl}
+      alt={file.filename}
+      className="w-full h-full object-cover"
+      loading="lazy"
+    />
+  );
+}
 
 interface MediaListProps {
   files: MediaFile[];
@@ -70,8 +86,6 @@ export function MediaList({
         <tbody className="divide-y divide-stone-100">
           {files.map((file) => {
             const isSelected = selectedIds.includes(file.id);
-            const isVideo = file.media_type === MediaType.VIDEO;
-            const fullUrl = getImageUrl(file.url);
 
             return (
               <tr
@@ -95,16 +109,7 @@ export function MediaList({
                 <td className="py-2.5 px-3">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg bg-stone-100 border border-stone-200 overflow-hidden flex-shrink-0 flex items-center justify-center">
-                      {isVideo ? (
-                        <span className="text-sm">🎬</span>
-                      ) : (
-                        <img
-                          src={fullUrl}
-                          alt={file.filename}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
-                        />
-                      )}
+                      <MediaListThumb file={file} />
                     </div>
                     <div className="min-w-0">
                       <p className="font-semibold text-stone-900 truncate max-w-xs" title={file.filename}>

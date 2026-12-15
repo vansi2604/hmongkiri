@@ -81,9 +81,25 @@ class Settings(BaseSettings):
     # ==============================================================================
     # 7. QUẢN LÝ LƯU TRỮ TỆP TIN MEDIA (Upload & Storage)
     # ==============================================================================
-    upload_dir: str = Field(default="uploads", description="Thư mục gốc lưu trữ tệp tải lên")
-    max_image_size_mb: int = Field(default=15, description="Dung lượng tối đa file ảnh (MB)")
+    upload_dir: str = Field(default="uploads", description="Thư mục gốc lưu trữ tệp tải lên công khai")
+    private_upload_dir: str = Field(
+        default="uploads_private",
+        description="Thư mục lưu trữ tệp nhạy cảm (biên lai thanh toán), không phục vụ static công khai",
+    )
+    max_image_size_mb: int = Field(default=15, description="Dung lượng tối đa file ảnh quản trị (MB)")
+    max_public_image_size_mb: int = Field(
+        default=5,
+        description="Dung lượng tối đa file ảnh cho khách vãng lai/người dùng (tailors, avatars, payment proofs) (MB)",
+    )
     max_video_size_mb: int = Field(default=100, description="Dung lượng tối đa file video (MB)")
+    media_upload_rate_limit_max: int = Field(
+        default=10,
+        description="Số lượt upload tối đa trong một cửa sổ thời gian cho người dùng thường/khách vãng lai",
+    )
+    media_upload_rate_limit_window_seconds: int = Field(
+        default=600,
+        description="Cửa sổ thời gian áp dụng giới hạn tốc độ upload (giây)",
+    )
 
     # ==============================================================================
     # 8. CỔNG THANH TOÁN VNPAY (VNPay Payment Gateway - Sandbox)

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { MediaFile, MediaType, formatBytes, formatDateTime } from '@/types/media';
 import { getImageUrl } from '@/lib/api-client';
+import { useResolvedMediaUrl } from '@/lib/use-resolved-media-url';
 import { mediaService } from '@/services/media.service';
 
 interface MediaInspectorProps {
@@ -26,6 +27,7 @@ export function MediaInspector({
   const [isUpdating, setIsUpdating] = useState(false);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const resolvedUrl = useResolvedMediaUrl(file?.media_type === MediaType.VIDEO ? null : file?.url);
 
   useEffect(() => {
     if (!file) return;
@@ -105,12 +107,14 @@ export function MediaInspector({
               <span className="text-3xl">🎬</span>
               <p className="text-[10px] text-stone-300 font-mono">Video Player</p>
             </div>
-          ) : (
+          ) : resolvedUrl ? (
             <img
-              src={fullUrl}
+              src={resolvedUrl}
               alt={file.alt_text || file.filename}
               className="w-full h-full object-contain"
             />
+          ) : (
+            <span className="text-xs text-stone-400">🔒 Đang tải tệp riêng tư...</span>
           )}
 
           <div className="absolute inset-0 bg-stone-950/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">

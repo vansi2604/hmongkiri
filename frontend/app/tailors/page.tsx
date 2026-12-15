@@ -9,6 +9,7 @@ import { mediaService } from "@/services/media.service";
 import { getErrorMessage } from "@/lib/errors";
 import { formatVND } from "@/lib/utils";
 import { canTailorProduct, getProductImageUrl } from "@/utils/product.utils";
+import { MediaFolder, validatePublicImageFile } from "@/types/media";
 import type { Product } from "@/types/product";
 import type { TailorOrderResponse, TailorPaymentMethod } from "@/types/tailor";
 
@@ -115,32 +116,57 @@ export default function TailorBookingPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const validationError = validatePublicImageFile(file, 5);
+    if (validationError) {
+      setErrorMessage(validationError);
+      e.target.value = "";
+      return;
+    }
+
     setIsUploadingImage(true);
     setErrorMessage(null);
     try {
-      const media = await mediaService.upload(file, "tailors", "Mẫu thiết kế may đo riêng");
+      const media = await mediaService.upload(
+        file,
+        MediaFolder.TAILORS,
+        "Mẫu thiết kế may đo riêng"
+      );
       setDesignImageUrl(media.url);
     } catch (err) {
       setErrorMessage(getErrorMessage(err, "Không thể tải lên ảnh mẫu thiết kế."));
     } finally {
       setIsUploadingImage(false);
+      e.target.value = "";
     }
   };
 
-  // Upload ảnh biên lai chuyển khoản
+  // Upload ảnh biên lai chuyển khoản vào thư mục riêng tư (private/payment-proofs)
   const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const validationError = validatePublicImageFile(file, 5);
+    if (validationError) {
+      setErrorMessage(validationError);
+      e.target.value = "";
+      return;
+    }
+
     setIsUploadingProof(true);
+    setErrorMessage(null);
     setPaymentFeedback(null);
     try {
-      const media = await mediaService.upload(file, "tailors", "Biên lai thanh toán may đo");
+      const media = await mediaService.upload(
+        file,
+        MediaFolder.PAYMENT_PROOFS,
+        "Biên lai thanh toán may đo"
+      );
       setPaymentProofUrl(media.url);
     } catch (err) {
       setErrorMessage(getErrorMessage(err, "Không thể tải lên ảnh biên lai."));
     } finally {
       setIsUploadingProof(false);
+      e.target.value = "";
     }
   };
 
@@ -428,7 +454,7 @@ export default function TailorBookingPage() {
                     type="file"
                     ref={paymentProofInputRef}
                     onChange={handleProofUpload}
-                    accept="image/*"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                     className="hidden"
                   />
                   <button
@@ -587,7 +613,7 @@ export default function TailorBookingPage() {
                     type="file"
                     ref={fileInputRef}
                     onChange={handleImageUpload}
-                    accept="image/*"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                     className="hidden"
                   />
                   <button

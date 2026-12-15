@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { MediaFile, MediaFolder } from '@/types/media';
 import { MediaManager } from './MediaManager';
 import { MediaDropzone } from './MediaDropzone';
@@ -24,11 +24,29 @@ export function MediaPickerModal({
 }: MediaPickerModalProps) {
   const [activeTab, setActiveTab] = useState<'library' | 'upload'>('library');
   const [selectedFiles, setSelectedFiles] = useState<MediaFile[]>([]);
+  const [recentlyUploaded, setRecentlyUploaded] = useState<MediaFile[]>([]);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setTimeout(() => {
+      setActiveTab('library');
+      setSelectedFiles([]);
+      setRecentlyUploaded([]);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isOpen, targetFolder]);
+
+  const externalSelectedIds = useMemo(
+    () => selectedFiles.map((f) => f.id),
+    [selectedFiles]
+  );
 
   if (!isOpen) return null;
 
   const handleConfirm = () => {
-    onSelect(selectedFiles);
+    const finalSelection = multiple ? selectedFiles : selectedFiles.slice(0, 1);
+    onSelect(finalSelection);
     onClose();
   };
 
@@ -79,24 +97,59 @@ export function MediaPickerModal({
           </button>
         </div>
 
-        {/* Nội dung Modal theo Tab */}
-        <div className="flex-1 overflow-hidden p-4">
-          {activeTab === 'library' ? (
+        {/* Nội dung Modal theo Tab (giữ MediaManager mounted để đồng bộ trạng thái chọn) */}
+        <div className="flex-1 overflow-hidden p-4 relative">
+          <div className={activeTab === 'library' ? 'h-full' : 'hidden'}>
             <MediaManager
               initialFolder={targetFolder}
               isPickerMode={true}
               multipleSelection={multiple}
+              externalSelectedIds={externalSelectedIds}
+              refreshTrigger={refreshTrigger}
               onSelectFiles={(files) => setSelectedFiles(files)}
             />
-          ) : (
-            <div className="max-w-2xl mx-auto py-12">
+          </div>
+
+          {activeTab === 'upload' && (
+            <div className="max-w-2xl mx-auto py-8 space-y-4 overflow-y-auto max-h-full">
               <MediaDropzone
                 currentFolder={targetFolder}
                 onUploadSuccess={(uploaded) => {
-                  setSelectedFiles(uploaded);
-                  setActiveTab('library');
+                  const picked = multiple ? uploaded : uploaded.slice(0, 1);
+                  setSelectedFiles(picked);
+                  setRecentlyUploaded(picked);
+                  setRefreshTrigger((prev) => prev + 1);
                 }}
               />
+
+              {recentlyUploaded.length > 0 && (
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div className="text-emerald-900">
+                    <p className="font-bold">
+                      ✓ Đã tải lên và tự động chọn {recentlyUploaded.length} tệp vừa tải!
+                    </p>
+                    <p className="text-emerald-700 mt-0.5 truncate max-w-md">
+                      {recentlyUploaded.map((f) => f.filename).join(', ')}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('library')}
+                      className="px-3 py-2 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-100 text-emerald-900 font-semibold transition-colors"
+                    >
+                      Xem trong thư viện
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirm}
+                      className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold shadow-xs transition-colors"
+                    >
+                      Xác nhận dùng ảnh vừa tải lên
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

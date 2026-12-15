@@ -316,15 +316,27 @@ def test_orders_flow_and_exceptions(client):
 # ==============================================================================
 
 def test_media_upload_permissions(client):
+    import io
+    from PIL import Image
     from app.media.router import HAS_MULTIPART
     if not HAS_MULTIPART:
         pytest.skip("python-multipart not installed")
+
+    def make_jpg() -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 64), color=(120, 60, 30)).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    def make_png() -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGBA", (64, 64), color=(30, 120, 180, 255)).save(buf, format="PNG")
+        return buf.getvalue()
 
     admin_token = get_auth_token(client, "admin", "Admin@123456")
     _, cust_token, _ = create_customer_and_login(client)
 
     # 4.1 Khách vãng lai upload ảnh mẫu thiết kế vào folder 'tailors' -> Cho phép
-    sample_file = ("sample_design.jpg", b"\xFF\xD8\xFF\xE0\x00\x10JFIF" + b"\x00" * 100, "image/jpeg")
+    sample_file = ("sample_design.jpg", make_jpg(), "image/jpeg")
     res_tailor_upload = client.post(
         "/api/v1/media/upload",
         files={"file": sample_file},
@@ -334,7 +346,7 @@ def test_media_upload_permissions(client):
     assert "uploads/tailors/" in res_tailor_upload.json()["url"]
 
     # 4.2 Khách hàng thường upload ảnh đại diện vào 'avatars' -> Cho phép
-    avatar_file = ("my_avatar.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 100, "image/png")
+    avatar_file = ("my_avatar.png", make_png(), "image/png")
     res_avatar = client.post(
         "/api/v1/media/upload",
         headers={"Authorization": f"Bearer {cust_token}"},
@@ -345,7 +357,7 @@ def test_media_upload_permissions(client):
     assert "uploads/avatars/" in res_avatar.json()["url"]
 
     # 4.3 Khách hàng thường cố tình upload vào thư mục quản trị 'products/originals' -> 403 Forbidden
-    prod_file = ("product.jpg", b"\xFF\xD8\xFF\xE0\x00\x10JFIF" + b"\x00" * 100, "image/jpeg")
+    prod_file = ("product.jpg", make_jpg(), "image/jpeg")
     res_forbidden = client.post(
         "/api/v1/media/upload",
         headers={"Authorization": f"Bearer {cust_token}"},

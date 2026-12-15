@@ -56,6 +56,48 @@ export default function DashboardTailorsPage() {
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [proofPreview, setProofPreview] = useState<{
+    orderCode: string;
+    objectUrl: string;
+    isBlob: boolean;
+  } | null>(null);
+  const [isLoadingProof, setIsLoadingProof] = useState(false);
+
+  const closeProofPreview = useCallback(() => {
+    setProofPreview((prev) => {
+      if (prev?.isBlob) {
+        URL.revokeObjectURL(prev.objectUrl);
+      }
+      return null;
+    });
+  }, []);
+
+  const handleViewPaymentProof = async (orderCode: string, proofUrl: string) => {
+    setErrorMessage(null);
+    if (!mediaService.isPrivateUrl(proofUrl)) {
+      setProofPreview({
+        orderCode,
+        objectUrl: mediaService.getImageUrl(proofUrl),
+        isBlob: false,
+      });
+      return;
+    }
+
+    setIsLoadingProof(true);
+    try {
+      const blobUrl = await mediaService.fetchProtectedBlobUrl(proofUrl);
+      setProofPreview((prev) => {
+        if (prev?.isBlob) {
+          URL.revokeObjectURL(prev.objectUrl);
+        }
+        return { orderCode, objectUrl: blobUrl, isBlob: true };
+      });
+    } catch (err) {
+      setErrorMessage(getErrorMessage(err, "Không thể tải ảnh biên lai thanh toán riêng tư."));
+    } finally {
+      setIsLoadingProof(false);
+    }
+  };
 
   // State per-order cho báo giá và thông tin giao hàng
   const [quoteInputs, setQuoteInputs] = useState<Record<number, string>>({});
@@ -359,14 +401,18 @@ export default function DashboardTailorsPage() {
                     <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-2 rounded-lg space-y-1">
                       {item.payment_note && <p>💳 Ghi chú CK: {item.payment_note}</p>}
                       {item.payment_proof_url && (
-                        <a
-                          href={mediaService.getImageUrl(item.payment_proof_url)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-block font-bold text-amber-800 underline"
+                        <button
+                          type="button"
+                          disabled={isLoadingProof}
+                          onClick={() =>
+                            void handleViewPaymentProof(item.order_code, item.payment_proof_url!)
+                          }
+                          className="inline-block font-bold text-amber-800 underline cursor-pointer disabled:opacity-50"
                         >
-                          🧾 Xem ảnh biên lai chuyển khoản
-                        </a>
+                          {isLoadingProof
+                            ? "⏳ Đang mở biên lai..."
+                            : "🧾 Xem ảnh biên lai chuyển khoản"}
+                        </button>
                       )}
                     </div>
                   )}
@@ -550,6 +596,38 @@ export default function DashboardTailorsPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {proofPreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-950/75 backdrop-blur-xs"
+          onClick={closeProofPreview}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full p-4 shadow-2xl border border-stone-200 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-stone-100 pb-2">
+              <h3 className="text-sm font-bold text-stone-900">
+                Biên lai thanh toán • {proofPreview.orderCode}
+              </h3>
+              <button
+                type="button"
+                onClick={closeProofPreview}
+                className="w-7 h-7 rounded-full hover:bg-stone-100 text-stone-500 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="max-h-[75vh] overflow-auto bg-stone-100 rounded-xl flex items-center justify-center p-2">
+              <img
+                src={proofPreview.objectUrl}
+                alt={`Biên lai ${proofPreview.orderCode}`}
+                className="max-h-[70vh] object-contain rounded-lg"
+              />
+            </div>
+          </div>
         </div>
       )}
     </main>

@@ -1,0 +1,417 @@
+import io
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from app.auth.models import CustomerProfile, Role, User
+from app.categories.models import ProductCategory
+from app.core.config import settings
+from app.core.database import Base, get_db
+from app.core.exceptions import BadRequestException
+from app.core.security import create_access_token, hash_password
+from app.main import app
+from app.media import services as media_services
+from app.media.models import MediaFile
+from app.media.schemas import MediaFolder
+from app.media.storage import LocalStorageBackend
+from app.orders.models import Order, Payment
+
+
+def _make_jpeg_bytes(width: int = 800, height: int = 400, with_exif: bool = False) -> bytes:
+    img = Image.new("RGB", (width, height), color=(180, 90, 40))
+    buf = io.BytesIO()
+    if with_exif:
+        exif = img.getexif()
+        # Tag 274 = Orientation (6 = Rotate 90 CW), Tag 271 = Make
+        exif[274] = 6
+        exif[271] = "TestPhone"
+        img.save(buf, format="JPEG", exif=exif.tobytes())
+    else:
+        img.save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def _make_png_bytes(width: int = 120, height: int = 120) -> bytes:
+    img = Image.new("RGBA", (width, height), color=(20, 120, 200, 180))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.fixture()
+def media_client(tmp_path, monkeypatch):
+    """Isolated SQLite DB, isolated storage directories, and FastAPI TestClient for media tests."""
+    db_file = tmp_path / "test_media.db"
+    public_dir = tmp_path / "uploads"
+    private_dir = tmp_path / "uploads_private"
+
+    isolated_backend = LocalStorageBackend(
+        public_root=public_dir,
+        private_root=private_dir,
+        public_url_prefix=f"/{settings.upload_dir}",
+        private_url_prefix=f"{settings.api_v1_prefix}/media/private",
+    )
+    monkeypatch.setattr(media_services, "storage_backend", isolated_backend)
+    monkeypatch.setattr(media_services, "STORAGE_ROOT", str(public_dir))
+    monkeypatch.setattr(media_services, "PRIVATE_STORAGE_ROOT", str(private_dir))
+    monkeypatch.setattr(media_services, "get_redis", lambda: None)
+    media_services._rate_limit_memory.clear()
+
+    test_engine = create_engine(
+        f"sqlite:///{db_file}",
+        connect_args={"check_same_thread": False},
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+    Base.metadata.create_all(bind=test_engine)
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    with TestingSessionLocal() as db:
+        admin_role = Role(code="ROLE_ADMIN", name="Admin")
+        staff_role = Role(code="ROLE_STAFF", name="Staff")
+        customer_role = Role(code="ROLE_CUSTOMER", name="Customer")
+        db.add_all([admin_role, staff_role, customer_role])
+        db.flush()
+
+        def create_user(username: str, role: Role) -> tuple[User, str]:
+            user = User(
+                username=username,
+                email=f"{username}@example.com",
+                phone=f"09{uuid.uuid4().int % 100000000:08d}",
+                password_hash=hash_password("TestPass123!"),
+                status="ACTIVE",
+            )
+            user.roles = [role]
+            db.add(user)
+            db.flush()
+            db.add(CustomerProfile(user_id=user.id, full_name=username))
+            db.flush()
+            token = create_access_token(
+                subject=user.id,
+                email=user.email,
+                roles=[role.code],
+                permissions=[],
+            )
+            return user, token
+
+        admin_user, admin_token = create_user("media_admin", admin_role)
+        staff_user, staff_token = create_user("media_staff", staff_role)
+        customer_user, customer_token = create_user("media_customer", customer_role)
+        other_user, other_token = create_user("media_other_customer", customer_role)
+        db.commit()
+
+        admin_id = admin_user.id
+        customer_id = customer_user.id
+        other_id = other_user.id
+
+    try:
+        with TestClient(app) as client:
+            yield {
+                "client": client,
+                "SessionLocal": TestingSessionLocal,
+                "public_dir": public_dir,
+                "private_dir": private_dir,
+                "admin_token": admin_token,
+                "staff_token": staff_token,
+                "customer_token": customer_token,
+                "other_token": other_token,
+                "admin_id": admin_id,
+                "customer_id": customer_id,
+                "other_id": other_id,
+            }
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        test_engine.dispose()
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_list_and_get_media_require_admin_or_staff(media_client):
+    client: TestClient = media_client["client"]
+
+    # Chưa đăng nhập -> 401
+    assert client.get("/api/v1/media/list").status_code == 401
+    assert client.get("/api/v1/media/1").status_code == 401
+    assert client.get("/api/v1/media/stats").status_code == 401
+
+    # Khách hàng thường -> 403
+    cust_headers = _auth(media_client["customer_token"])
+    assert client.get("/api/v1/media/list", headers=cust_headers).status_code == 403
+    assert client.get("/api/v1/media/1", headers=cust_headers).status_code == 403
+    assert client.get("/api/v1/media/stats", headers=cust_headers).status_code == 403
+
+    # Staff / Admin -> 200
+    staff_headers = _auth(media_client["staff_token"])
+    res_list = client.get("/api/v1/media/list", headers=staff_headers)
+    assert res_list.status_code == 200
+    res_stats = client.get("/api/v1/media/stats", headers=staff_headers)
+    assert res_stats.status_code == 200
+
+
+def test_public_upload_rejects_bad_files_and_cleans_disk(media_client):
+    client: TestClient = media_client["client"]
+    public_dir: Path = media_client["public_dir"]
+
+    # 1. Cấm SVG ở thư mục public (tailors)
+    svg_res = client.post(
+        "/api/v1/media/upload",
+        data={"folder": "tailors"},
+        files={"file": ("evil.svg", b"<svg><script>alert(1)</script></svg>", "image/svg+xml")},
+    )
+    assert svg_res.status_code == 400
+    assert list((public_dir / "tailors").glob("*")) == []
+
+    # 2. Giả mạo magic bytes JPEG với dữ liệu rác -> Pillow verify fail & tự xóa file
+    fake_jpg = b"\xFF\xD8\xFF\xE0not-a-real-jpeg-body"
+    bad_jpg_res = client.post(
+        "/api/v1/media/upload",
+        data={"folder": "tailors"},
+        files={"file": ("fake.jpg", fake_jpg, "image/jpeg")},
+    )
+    assert bad_jpg_res.status_code == 400
+    assert list((public_dir / "tailors").glob("*")) == []
+
+    # 3. Đuôi .exe bị từ chối ngay trước khi lưu
+    exe_res = client.post(
+        "/api/v1/media/upload",
+        data={"folder": "tailors"},
+        files={"file": ("payload.exe", b"MZ12345", "application/octet-stream")},
+    )
+    assert exe_res.status_code == 400
+    assert list((public_dir / "tailors").glob("*")) == []
+
+
+def test_service_path_traversal_blocked(media_client):
+    with media_client["SessionLocal"]() as db:
+        with pytest.raises(BadRequestException):
+            media_services.storage_backend.resolve_folder_dir("../etc")
+
+        from starlette.datastructures import UploadFile as StarletteUploadFile
+
+        fake_upload = StarletteUploadFile(filename="test.jpg", file=io.BytesIO(_make_jpeg_bytes()))
+        with pytest.raises(BadRequestException):
+            media_services.save_upload_file(
+                file=fake_upload,
+                folder="../../etc",
+                alt_text=None,
+                db=db,
+            )
+
+
+def test_private_payment_proof_rbac_and_isolation(media_client):
+    client: TestClient = media_client["client"]
+    public_dir: Path = media_client["public_dir"]
+    private_dir: Path = media_client["private_dir"]
+
+    # Khách hàng đăng nhập tải biên lai vào private/payment-proofs
+    upload_res = client.post(
+        "/api/v1/media/upload",
+        data={"folder": MediaFolder.PAYMENT_PROOFS.value, "alt_text": "Biên lai CK"},
+        files={"file": ("receipt.png", _make_png_bytes(), "image/png")},
+        headers=_auth(media_client["customer_token"]),
+    )
+    assert upload_res.status_code == 201
+    payload = upload_res.json()
+    assert payload["folder"] == "private/payment-proofs"
+    assert payload["url"].startswith("/api/v1/media/private/")
+
+    # File chỉ nằm trong uploads_private, không nằm trong uploads công khai
+    private_files = list((private_dir / "private" / "payment-proofs").glob("*.png"))
+    assert len(private_files) == 1
+    assert not (public_dir / "private").exists()
+
+    # Gắn URL biên lai vào 1 Payment thuộc đơn hàng của customer_id
+    with media_client["SessionLocal"]() as db:
+        order = Order(
+            order_code="TAILOR-20261215-TEST01",
+            user_id=media_client["customer_id"],
+            order_type="TAILOR",
+            customer_name="Khách A",
+            customer_phone="0912345678",
+            total_amount=500000,
+            status="PENDING_PAYMENT",
+            payments=[
+                Payment(
+                    payment_type="FULL",
+                    method="BANK_TRANSFER",
+                    amount=500000,
+                    status="PENDING_VERIFICATION",
+                    proof_url=payload["url"],
+                )
+            ],
+        )
+        db.add(order)
+        db.commit()
+
+    # 1. Không đăng nhập -> 401
+    assert client.get(payload["url"]).status_code == 401
+    # 2. Khách hàng khác -> 403
+    assert client.get(payload["url"], headers=_auth(media_client["other_token"])).status_code == 403
+    # 3. Chính chủ đơn hàng -> 200
+    owner_res = client.get(payload["url"], headers=_auth(media_client["customer_token"]))
+    assert owner_res.status_code == 200
+    assert owner_res.headers.get("cache-control") == "private, no-store"
+    # 4. Staff -> 200
+    staff_res = client.get(payload["url"], headers=_auth(media_client["staff_token"]))
+    assert staff_res.status_code == 200
+
+
+def test_pillow_exif_strip_orientation_and_product_webp_variants(media_client):
+    client: TestClient = media_client["client"]
+    raw_bytes = _make_jpeg_bytes(width=800, height=400, with_exif=True)
+
+    res = client.post(
+        "/api/v1/media/upload",
+        data={"folder": MediaFolder.PRODUCTS_ORIGINALS.value, "alt_text": "Áo H'Mông"},
+        files={"file": ("ao_hmong.jpg", raw_bytes, "image/jpeg")},
+        headers=_auth(media_client["staff_token"]),
+    )
+    assert res.status_code == 201
+    created = res.json()
+
+    # Kiểm tra ảnh gốc đã được xoay đúng chiều (800x400 + Orientation 6 -> 400x800) và xóa EXIF
+    with media_client["SessionLocal"]() as db:
+        orig_media = db.get(MediaFile, created["id"])
+        assert orig_media is not None
+        with Image.open(orig_media.file_path) as processed:
+            assert processed.size == (400, 800)
+            assert len(processed.getexif()) == 0
+
+        # TestClient chạy BackgroundTasks xong trước khi thoát context request
+        thumbs = list(
+            db.scalars(
+                select(MediaFile).where(MediaFile.folder == MediaFolder.PRODUCTS_THUMBNAILS.value)
+            ).all()
+        )
+        zooms = list(
+            db.scalars(
+                select(MediaFile).where(MediaFile.folder == MediaFolder.PRODUCTS_ZOOMS.value)
+            ).all()
+        )
+        assert len(thumbs) == 1
+        assert len(zooms) == 1
+        assert thumbs[0].file_type == "image/webp"
+        assert zooms[0].file_type == "image/webp"
+        with Image.open(thumbs[0].file_path) as thumb_img:
+            assert thumb_img.size == (600, 600)
+
+
+def test_delete_media_in_use_returns_409_and_force_deletes(media_client):
+    client: TestClient = media_client["client"]
+
+    res = client.post(
+        "/api/v1/media/upload",
+        data={"folder": MediaFolder.BANNERS.value, "alt_text": "Banner"},
+        files={"file": ("banner.png", _make_png_bytes(), "image/png")},
+        headers=_auth(media_client["admin_token"]),
+    )
+    assert res.status_code == 201
+    media = res.json()
+
+    with media_client["SessionLocal"]() as db:
+        db.add(
+            ProductCategory(
+                name="Váy Thổ Cẩm",
+                slug="vay-tho-cam",
+                image_url=media["url"],
+            )
+        )
+        db.commit()
+
+    # Xóa thường -> 409 Conflict
+    del_res = client.delete(
+        f"/api/v1/media/{media['id']}",
+        headers=_auth(media_client["admin_token"]),
+    )
+    assert del_res.status_code == 409
+    assert del_res.json()["error_code"] == "MEDIA_IN_USE"
+
+    # Xóa với ?force=true -> 204 và gỡ liên kết
+    force_res = client.delete(
+        f"/api/v1/media/{media['id']}?force=true",
+        headers=_auth(media_client["admin_token"]),
+    )
+    assert force_res.status_code == 204
+    with media_client["SessionLocal"]() as db:
+        cat = db.scalar(select(ProductCategory).where(ProductCategory.slug == "vay-tho-cam"))
+        assert cat is not None
+        assert cat.image_url is None
+
+
+def test_rate_limit_blocks_excess_public_uploads(media_client, monkeypatch):
+    client: TestClient = media_client["client"]
+    monkeypatch.setattr(settings, "media_upload_rate_limit_max", 2)
+    monkeypatch.setattr(settings, "media_upload_rate_limit_window_seconds", 600)
+
+    for idx in range(2):
+        r = client.post(
+            "/api/v1/media/upload",
+            data={"folder": MediaFolder.TAILORS.value},
+            files={"file": (f"sample_{idx}.png", _make_png_bytes(), "image/png")},
+        )
+        assert r.status_code == 201
+
+    blocked = client.post(
+        "/api/v1/media/upload",
+        data={"folder": MediaFolder.TAILORS.value},
+        files={"file": ("sample_3.png", _make_png_bytes(), "image/png")},
+    )
+    assert blocked.status_code == 429
+    assert blocked.json()["error_code"] == "UPLOAD_RATE_LIMITED"
+
+
+def test_cleanup_orphan_media_respects_grace_period_and_references(media_client):
+    client: TestClient = media_client["client"]
+
+    # Tạo 3 file trong tailors: (1) mới tạo trong 48h, (2) quá 48h nhưng đang dùng, (3) quá 48h & mồ côi
+    ids = []
+    urls = []
+    for i in range(3):
+        r = client.post(
+            "/api/v1/media/upload",
+            data={"folder": MediaFolder.TAILORS.value},
+            files={"file": (f"t_{i}.png", _make_png_bytes(), "image/png")},
+            headers=_auth(media_client["admin_token"]),
+        )
+        assert r.status_code == 201
+        ids.append(r.json()["id"])
+        urls.append(r.json()["url"])
+
+    with media_client["SessionLocal"]() as db:
+        old_time = datetime.now(timezone.utc) - timedelta(hours=72)
+        m1 = db.get(MediaFile, ids[1])
+        m2 = db.get(MediaFile, ids[2])
+        assert m1 is not None and m2 is not None
+        m1.created_at = old_time
+        m2.created_at = old_time
+
+        # Gắn m1 vào CustomerProfile.avatar_url
+        prof = db.scalar(select(CustomerProfile).where(CustomerProfile.user_id == media_client["customer_id"]))
+        assert prof is not None
+        prof.avatar_url = urls[1]
+        db.commit()
+
+        summary = media_services.cleanup_orphan_media(db=db, grace_hours=48, dry_run=False)
+        assert summary["deleted_db_count"] == 1
+        assert summary["deleted_db_ids"] == [ids[2]]
+        assert summary["skipped_in_grace"] >= 1
+        assert summary["skipped_referenced"] >= 1
+
+        assert db.get(MediaFile, ids[0]) is not None
+        assert db.get(MediaFile, ids[1]) is not None
+        assert db.get(MediaFile, ids[2]) is None

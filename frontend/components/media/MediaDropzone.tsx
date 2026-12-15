@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import { getErrorMessage } from '@/lib/errors';
 import { useDropzone, FileRejection } from '@/lib/use-dropzone';
@@ -30,21 +30,46 @@ export function MediaDropzone({
 }: MediaDropzoneProps) {
   const [uploadQueue, setUploadQueue] = useState<UploadItem[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
+  const createdUrlsRef = useRef<Set<string>>(new Set());
+
+  const revokePreviewUrl = useCallback((url?: string) => {
+    if (!url) return;
+    URL.revokeObjectURL(url);
+    createdUrlsRef.current.delete(url);
+  }, []);
+
+  useEffect(() => {
+    const urls = createdUrlsRef.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
 
   const isVideoFolder = currentFolder === MediaFolder.VIDEOS_PRODUCTS;
-  const maxSizeBytes = isVideoFolder ? 100 * 1024 * 1024 : 15 * 1024 * 1024;
-  const maxMb = isVideoFolder ? 100 : 15;
+  const isPublicImageFolder =
+    currentFolder === MediaFolder.TAILORS ||
+    currentFolder === MediaFolder.AVATARS ||
+    currentFolder === MediaFolder.PAYMENT_PROOFS;
+  const maxMb = isVideoFolder ? 100 : isPublicImageFolder ? 5 : 15;
+  const maxSizeBytes = maxMb * 1024 * 1024;
 
   const onDrop = useCallback(
     async (acceptedFiles: File[], fileRejections: FileRejection[]) => {
       // 1. Tạo items cho các file được chấp nhận
-      const newItems: UploadItem[] = acceptedFiles.map((file) => ({
-        id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        file,
-        previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : '',
-        progress: 0,
-        status: 'pending',
-      }));
+      const newItems: UploadItem[] = acceptedFiles.map((file) => {
+        const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : '';
+        if (previewUrl) {
+          createdUrlsRef.current.add(previewUrl);
+        }
+        return {
+          id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          file,
+          previewUrl,
+          progress: 0,
+          status: 'pending',
+        };
+      });
 
       // 2. Thêm các file bị reject từ client-side validation
       fileRejections.forEach((rej) => {
@@ -125,17 +150,34 @@ export function MediaDropzone({
       ? {
           'video/*': ['.mp4', '.mov', '.webm', '.mkv'],
         }
+      : isPublicImageFolder
+      ? {
+          'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif'],
+        }
       : {
           'image/*': ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg'],
         },
   });
 
   const removeQueueItem = (id: string) => {
-    setUploadQueue((prev) => prev.filter((item) => item.id !== id));
+    setUploadQueue((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target?.previewUrl) {
+        revokePreviewUrl(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
   };
 
   const clearCompleted = () => {
-    setUploadQueue((prev) => prev.filter((item) => item.status === 'uploading'));
+    setUploadQueue((prev) => {
+      prev.forEach((item) => {
+        if (item.status !== 'uploading' && item.status !== 'pending' && item.previewUrl) {
+          revokePreviewUrl(item.previewUrl);
+        }
+      });
+      return prev.filter((item) => item.status === 'uploading' || item.status === 'pending');
+    });
   };
 
   return (
@@ -169,7 +211,14 @@ export function MediaDropzone({
           </div>
 
           <div className="flex items-center gap-2 text-[11px] text-stone-400">
-            <span>Hỗ trợ: {isVideoFolder ? 'MP4, MOV, WEBM, MKV' : 'JPG, PNG, WEBP, GIF, SVG'}</span>
+            <span>
+              Hỗ trợ:{' '}
+              {isVideoFolder
+                ? 'MP4, MOV, WEBM, MKV'
+                : isPublicImageFolder
+                ? 'JPG, PNG, WEBP, GIF'
+                : 'JPG, PNG, WEBP, GIF, SVG'}
+            </span>
             <span>•</span>
             <span>Hỗ trợ chọn nhiều tệp cùng lúc</span>
           </div>

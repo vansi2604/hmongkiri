@@ -45,8 +45,10 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-kiri}:${POSTGRES_PASSWORD:-kiri123}@postgres:5432/${POSTGRES_DB:-hmongkiri}
       REDIS_URL: redis://redis:6379/0
       UPLOAD_DIR: uploads
+      PRIVATE_UPLOAD_DIR: uploads_private
     volumes:
       - ./backend/uploads:/app/uploads
+      - ./backend/uploads_private:/app/uploads_private
     depends_on:
       postgres:
         condition: service_healthy

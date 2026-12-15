@@ -1,5 +1,6 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.auth.dependencies import (
@@ -17,23 +18,26 @@ from app.core.exceptions import (
     NotFoundException,
     UnauthorizedException,
 )
-from app.media.schemas import MediaFolder, MediaResponse, MediaUpdate
+from app.media.schemas import MediaFolder, MediaResponse, MediaStorageStats, MediaUpdate
 from app.media.services import (
     delete_media_file,
+    enforce_upload_rate_limit,
     get_media_by_id,
     get_media_files,
+    get_media_storage_stats,
+    get_private_media_file,
     save_upload_file,
     update_media_file,
 )
 
 # Kiểm tra thư viện python-multipart an toàn
 try:
-    import python_multipart
+    import python_multipart  # noqa: F401
     from fastapi import File, Form, UploadFile
     HAS_MULTIPART = True
 except ImportError:
     try:
-        import multipart
+        import multipart  # noqa: F401
         from fastapi import File, Form, UploadFile
         HAS_MULTIPART = True
     except ImportError:
@@ -49,6 +53,7 @@ router = APIRouter(
         404: {"model": ErrorResponse, "description": "Không tìm thấy tệp media"},
         409: {"model": ErrorResponse, "description": "Xung đột dữ liệu"},
         422: {"model": ErrorResponse, "description": "Lỗi xác thực dữ liệu đầu vào"},
+        429: {"model": ErrorResponse, "description": "Quá nhiều yêu cầu tải lên"},
         500: {"model": ErrorResponse, "description": "Lỗi lưu trữ tệp hoặc máy chủ nội bộ"},
     },
 )
@@ -63,12 +68,15 @@ if HAS_MULTIPART:
         description=(
             "Cho phép tải lên tệp vào các thư mục phân cấp chuẩn: "
             "`products/originals`, `products/thumbnails`, `products/zooms`, "
-            "`tailors`, `banners`, `avatars`, `videos/products`. "
-            "Khách hàng may đo có thể tải ảnh mẫu vào thư mục `tailors`; người dùng đăng nhập tải ảnh đại diện vào `avatars`; "
-            "các thư mục quản trị sản phẩm/banner yêu cầu tài khoản Quản trị viên hoặc Nhân viên."
+            "`tailors`, `private/payment-proofs`, `banners`, `avatars`, `videos/products`. "
+            "Khách hàng may đo có thể tải ảnh mẫu vào `tailors` và biên lai thanh toán vào `private/payment-proofs`; "
+            "người dùng đăng nhập tải ảnh đại diện vào `avatars`; "
+            "các thư mục quản trị sản phẩm/banner/video yêu cầu tài khoản Quản trị viên hoặc Nhân viên."
         ),
     )
     def upload_media(
+        request: Request,
+        background_tasks: BackgroundTasks,
         file: UploadFile = File(..., description="File hình ảnh hoặc video cần upload"),
         folder: MediaFolder = Form(
             MediaFolder.PRODUCTS_ORIGINALS,
@@ -79,8 +87,8 @@ if HAS_MULTIPART:
         db: Session = Depends(get_db),
     ):
         # 1. Phân quyền upload theo thư mục
-        if folder == MediaFolder.TAILORS:
-            # Cho phép cả khách vãng lai và người dùng tải lên ảnh mẫu may đo
+        if folder in (MediaFolder.TAILORS, MediaFolder.PAYMENT_PROOFS):
+            # Cho phép cả khách vãng lai và người dùng tải lên ảnh mẫu may đo / biên lai thanh toán
             pass
         elif folder == MediaFolder.AVATARS:
             # Ảnh đại diện yêu cầu đăng nhập tài khoản
@@ -103,7 +111,16 @@ if HAS_MULTIPART:
                     error_code="INSUFFICIENT_ROLE",
                 )
 
-        return save_upload_file(file=file, folder=folder.value, alt_text=alt_text, db=db)
+        # 2. Giới hạn tần suất tải lên cho khách vãng lai / người dùng thường
+        enforce_upload_rate_limit(request=request, folder=folder, current_user=current_user)
+
+        return save_upload_file(
+            file=file,
+            folder=folder.value,
+            alt_text=alt_text,
+            db=db,
+            background_tasks=background_tasks,
+        )
 else:
     @router.post(
         "/upload",
@@ -120,8 +137,9 @@ else:
 @router.get(
     "/list",
     response_model=List[MediaResponse],
-    summary="Danh sách tệp media",
+    summary="[Admin/Staff] Danh sách tệp media",
     description="Hỗ trợ lọc theo thư mục phân cấp & loại tệp (IMAGE / VIDEO), kèm phân trang.",
+    dependencies=[Depends(require_roles("ROLE_ADMIN", "ROLE_STAFF"))],
 )
 def list_media(
     folder: Optional[str] = Query(None, description="Lọc theo thư mục phân cấp (vd: products/originals, banners,...)"),
@@ -134,9 +152,43 @@ def list_media(
 
 
 @router.get(
+    "/stats",
+    response_model=MediaStorageStats,
+    summary="[Admin/Staff] Thống kê dung lượng lưu trữ media",
+    dependencies=[Depends(require_roles("ROLE_ADMIN", "ROLE_STAFF"))],
+)
+def media_stats(db: Session = Depends(get_db)):
+    return get_media_storage_stats(db=db)
+
+
+@router.get(
+    "/private/{filename}",
+    summary="[Admin/Staff/Chủ đơn] Truy cập tệp chứng từ riêng tư (biên lai thanh toán)",
+)
+def get_private_media(
+    filename: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    safe_path, content_type, original_filename = get_private_media_file(
+        db=db,
+        filename=filename,
+        current_user=current_user,
+    )
+    return FileResponse(
+        path=safe_path,
+        media_type=content_type,
+        filename=original_filename,
+        content_disposition_type="inline",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.get(
     "/{media_id}",
     response_model=MediaResponse,
-    summary="Lấy chi tiết file media theo ID",
+    summary="[Admin/Staff] Lấy chi tiết file media theo ID",
+    dependencies=[Depends(require_roles("ROLE_ADMIN", "ROLE_STAFF"))],
 )
 def get_media(
     media_id: int,
@@ -173,6 +225,7 @@ def update_media(
 )
 def remove_media(
     media_id: int,
+    force: bool = Query(False, description="Buộc xóa và gỡ liên kết tham chiếu nếu tệp đang được sử dụng"),
     db: Session = Depends(get_db),
 ):
-    delete_media_file(db=db, media_id=media_id)
+    delete_media_file(db=db, media_id=media_id, force=force)

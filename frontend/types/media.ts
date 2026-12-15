@@ -9,6 +9,7 @@ export enum MediaFolder {
   PRODUCTS_THUMBNAILS = 'products/thumbnails',
   PRODUCTS_ZOOMS = 'products/zooms',
   TAILORS = 'tailors',
+  PAYMENT_PROOFS = 'private/payment-proofs',
   BANNERS = 'banners',
   AVATARS = 'avatars',
   VIDEOS_PRODUCTS = 'videos/products',
@@ -46,6 +47,12 @@ export interface MediaListParams {
   limit?: number;
 }
 
+export interface MediaStorageStats {
+  total_files: number;
+  total_bytes: number;
+  by_folder: Record<string, number>;
+}
+
 // 6. Cấu trúc thông tin thư mục hiển thị trên UI
 export interface FolderMeta {
   key: MediaFolder;
@@ -55,6 +62,7 @@ export interface FolderMeta {
   icon: string;
   maxSizeMB: number;
   group: 'products' | 'tailors' | 'marketing';
+  isPrivate?: boolean;
 }
 
 export const MEDIA_FOLDERS_CONFIG: FolderMeta[] = [
@@ -91,8 +99,18 @@ export const MEDIA_FOLDERS_CONFIG: FolderMeta[] = [
     description: 'Ảnh mẫu đặt may của khách hàng & nghệ nhân Sa Pa',
     mediaType: MediaType.IMAGE,
     icon: '✂️',
-    maxSizeMB: 15,
+    maxSizeMB: 5,
     group: 'tailors',
+  },
+  {
+    key: MediaFolder.PAYMENT_PROOFS,
+    label: 'Biên lai thanh toán',
+    description: 'Chứng từ chuyển khoản riêng tư của khách hàng',
+    mediaType: MediaType.IMAGE,
+    icon: '🧾',
+    maxSizeMB: 5,
+    group: 'tailors',
+    isPrivate: true,
   },
   {
     key: MediaFolder.AVATARS,
@@ -100,7 +118,7 @@ export const MEDIA_FOLDERS_CONFIG: FolderMeta[] = [
     description: 'Ảnh hồ sơ cá nhân người dùng và nhân viên',
     mediaType: MediaType.IMAGE,
     icon: '👤',
-    maxSizeMB: 15,
+    maxSizeMB: 5,
     group: 'tailors',
   },
   {
@@ -122,6 +140,30 @@ export const MEDIA_FOLDERS_CONFIG: FolderMeta[] = [
     group: 'marketing',
   },
 ];
+
+export const PUBLIC_IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'] as const;
+export const PUBLIC_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+
+/**
+ * Kiểm tra định dạng (JPG/PNG/WEBP) và dung lượng (mặc định 5MB) cho ảnh tải lên từ khách/người dùng
+ */
+export function validatePublicImageFile(file: File, maxSizeMB = 5): string | null {
+  const lowerName = file.name.toLowerCase();
+  const hasValidExt = PUBLIC_IMAGE_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+  const hasValidMime =
+    !file.type || (PUBLIC_IMAGE_MIME_TYPES as readonly string[]).includes(file.type.toLowerCase());
+
+  if (!hasValidExt || !hasValidMime) {
+    return 'Chỉ hỗ trợ định dạng ảnh JPG, PNG hoặc WEBP.';
+  }
+  if (file.size <= 0) {
+    return 'Tệp hình ảnh không hợp lệ (0 bytes).';
+  }
+  if (file.size > maxSizeMB * 1024 * 1024) {
+    return `Dung lượng ảnh vượt quá giới hạn tối đa ${maxSizeMB}MB.`;
+  }
+  return null;
+}
 
 /**
  * Định dạng số bytes sang dung lượng đọc được (B, KB, MB, GB)
