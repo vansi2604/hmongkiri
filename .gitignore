@@ -13,7 +13,7 @@ Thumbs.db
 .github/modernize/
 
 # Internal docs, AI guides & personal notes
-backend/docs/
+docs/
 frontend/docs-BE/
 frontend/nextjs-docs/
 backend/FRONTEND_API_GUIDE.md

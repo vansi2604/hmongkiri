@@ -36,5 +36,5 @@ docker compose --env-file .env.prod up -d --build
 - Mặc định chạy qua Nginx cổng `80`, PostgreSQL (`db: hmongkiri`, `user: kiri`) và Redis.
 
 ## Tài liệu chi tiết
+- Tổng hợp thay đổi & đặc tả API/Schema: [docs/README.md](docs/README.md)
 - Hướng dẫn & cấu trúc Backend: [backend/README.md](backend/README.md)
-- Đặc tả API cho các module: [backend/docs/README.md](backend/docs/README.md)

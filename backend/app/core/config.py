@@ -1,8 +1,11 @@
 import json
 from functools import lru_cache
+from pathlib import Path
 from typing import List, Optional, Union
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -124,6 +127,24 @@ class Settings(BaseSettings):
     smtp_password: Optional[str] = Field(default=None, description="Mật khẩu ứng dụng SMTP")
     email_from: str = Field(default="no-reply@hmongkiri.com", description="Email người gửi hiển thị")
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def resolve_relative_sqlite_url(cls, v: str) -> str:
+        """Chuẩn hóa đường dẫn SQLite tương đối về thư mục gốc `backend/` để không phụ thuộc CWD."""
+        if not isinstance(v, str):
+            return v
+        prefix = "sqlite:///"
+        if not v.startswith(prefix):
+            return v
+        raw_path = v[len(prefix) :]
+        if not raw_path or raw_path == ":memory:" or raw_path.startswith("file:"):
+            return v
+        db_path = Path(raw_path)
+        if db_path.is_absolute():
+            return v
+        resolved = (BACKEND_DIR / db_path).resolve()
+        return f"{prefix}{resolved.as_posix()}"
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
@@ -138,7 +159,7 @@ class Settings(BaseSettings):
         return v
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
