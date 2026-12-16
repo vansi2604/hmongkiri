@@ -25,6 +25,7 @@ interface MediaListProps {
   files: MediaFile[];
   isLoading: boolean;
   selectedIds: number[];
+  alwaysMultiSelect?: boolean;
   onSelect: (file: MediaFile, multi: boolean) => void;
   onOpenPreview?: (file: MediaFile) => void;
   onQuickCopy?: (file: MediaFile) => void;
@@ -36,6 +37,7 @@ export function MediaList({
   files,
   isLoading,
   selectedIds,
+  alwaysMultiSelect = false,
   onSelect,
   onOpenPreview,
   onQuickCopy,
@@ -96,7 +98,7 @@ export function MediaList({
             return (
               <tr
                 key={file.id}
-                onClick={(e) => onSelect(file, e.shiftKey || e.metaKey || e.ctrlKey)}
+                onClick={(e) => onSelect(file, alwaysMultiSelect || e.shiftKey || e.metaKey || e.ctrlKey)}
                 className={`hover:bg-amber-50/40 cursor-pointer transition-colors ${
                   isSelected ? 'bg-amber-100/50 font-medium' : ''
                 }`}

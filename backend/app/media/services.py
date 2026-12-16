@@ -596,11 +596,13 @@ def find_media_references(db: Session, media: MediaFile) -> List[str]:
 
 def _clear_media_references(db: Session, media: MediaFile) -> None:
     """Gỡ liên kết tham chiếu khi buộc xóa (force=True)."""
+    affected_product_ids: set[int] = set()
     for prod in db.scalars(
         select(Product).where(
             or_(Product.primary_media_id == media.id, Product.primary_image_url == media.url)
         )
     ).all():
+        affected_product_ids.add(prod.id)
         if prod.primary_media_id == media.id:
             prod.primary_media_id = None
         if prod.primary_image_url == media.url:
@@ -611,7 +613,42 @@ def _clear_media_references(db: Session, media: MediaFile) -> None:
             or_(ProductImage.media_id == media.id, ProductImage.image_url == media.url)
         )
     ).all():
+        affected_product_ids.add(img.product_id)
         db.delete(img)
+
+    if affected_product_ids:
+        db.flush()
+        for prod_id in affected_product_ids:
+            prod = db.get(Product, prod_id)
+            if not prod:
+                continue
+            remaining = list(
+                db.scalars(
+                    select(ProductImage)
+                    .where(ProductImage.product_id == prod_id)
+                    .order_by(
+                        ProductImage.is_primary.desc(),
+                        ProductImage.display_order.asc(),
+                        ProductImage.id.asc(),
+                    )
+                ).all()
+            )
+            if remaining:
+                primary_img = next((r for r in remaining if r.is_primary), None)
+                if primary_img is None:
+                    primary_img = remaining[0]
+                    primary_img.is_primary = True
+                primary_img.display_order = 0
+                prod.primary_media_id = primary_img.media_id
+                prod.primary_image_url = primary_img.image_url
+                next_order = 1
+                for item in remaining:
+                    if item.id != primary_img.id:
+                        item.display_order = next_order
+                        next_order += 1
+            else:
+                prod.primary_media_id = None
+                prod.primary_image_url = None
 
     for cat in db.scalars(select(ProductCategory).where(ProductCategory.image_url == media.url)).all():
         cat.image_url = None

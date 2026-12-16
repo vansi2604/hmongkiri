@@ -179,6 +179,144 @@ def _validate_product_service_pricing(db: Session, product: Product) -> None:
         )
 
 
+def _validate_product_image_media(db: Session, media_id: int) -> MediaFile:
+    """Xác thực tệp media hợp lệ để gắn làm hình ảnh sản phẩm."""
+    media = db.get(MediaFile, media_id)
+    if not media:
+        raise NotFoundException(
+            message=f"Không tìm thấy tệp media với ID {media_id}.",
+            error_code="MEDIA_NOT_FOUND",
+        )
+    if (media.media_type or "").upper() != "IMAGE":
+        raise BadRequestException(
+            message=f"Tệp media #{media_id} không phải hình ảnh nên không thể gắn cho sản phẩm.",
+            error_code="INVALID_PRODUCT_MEDIA",
+        )
+    if media.folder == "private/payment-proofs":
+        raise BadRequestException(
+            message=f"Không thể sử dụng tệp chứng từ riêng tư #{media_id} làm ảnh sản phẩm.",
+            error_code="INVALID_PRODUCT_MEDIA",
+        )
+    return media
+
+
+def _sync_product_images(
+    db: Session,
+    product: Product,
+    has_primary_media_id: bool,
+    primary_media_id: Optional[int],
+    has_primary_image_url: bool,
+    primary_image_url: Optional[str],
+    has_image_media_ids: bool,
+    image_media_ids: Optional[List[int]],
+) -> None:
+    """
+    Đồng bộ 1 ảnh đại diện (`is_primary=True`) và nhiều ảnh chi tiết (`is_primary=False`)
+    trong `product_images`, đồng thời cập nhật cột cache `products.primary_*`.
+    Nếu chỉ có ảnh phụ mà không có ảnh đại diện, tự động lấy ảnh đầu tiên làm đại diện.
+    """
+    if not (has_primary_media_id or has_primary_image_url or has_image_media_ids):
+        return
+
+    current_primary = next((img for img in product.images if img.is_primary), None)
+    current_secondary = [img for img in product.images if not img.is_primary]
+
+    # 1. Xác định ảnh đại diện mục tiêu: (media_id, image_url, alt_text) hoặc None
+    desired_primary: Optional[tuple[Optional[int], str, Optional[str]]] = None
+    cleaned_url = (primary_image_url or "").strip() if isinstance(primary_image_url, str) else ""
+
+    if has_primary_media_id:
+        if primary_media_id is not None:
+            media = _validate_product_image_media(db, primary_media_id)
+            desired_primary = (media.id, media.url, media.alt_text)
+        elif has_primary_image_url and cleaned_url:
+            desired_primary = (None, cleaned_url, None)
+        else:
+            desired_primary = None
+    elif has_primary_image_url:
+        if cleaned_url:
+            if current_primary and current_primary.image_url == cleaned_url:
+                desired_primary = (current_primary.media_id, cleaned_url, current_primary.alt_text)
+            else:
+                desired_primary = (None, cleaned_url, None)
+        else:
+            desired_primary = None
+    else:
+        if current_primary is not None:
+            desired_primary = (
+                current_primary.media_id,
+                current_primary.image_url,
+                current_primary.alt_text,
+            )
+        elif product.primary_media_id is not None:
+            media = _validate_product_image_media(db, product.primary_media_id)
+            desired_primary = (media.id, media.url, media.alt_text)
+        elif product.primary_image_url and product.primary_image_url.strip():
+            desired_primary = (None, product.primary_image_url.strip(), None)
+
+    # 2. Xác định danh sách ảnh chi tiết mục tiêu
+    desired_secondary: List[tuple[Optional[int], str, Optional[str]]] = []
+    if has_image_media_ids:
+        unique_media_ids = list(dict.fromkeys(image_media_ids or []))
+        for m_id in unique_media_ids:
+            media = _validate_product_image_media(db, m_id)
+            desired_secondary.append((media.id, media.url, media.alt_text))
+    else:
+        for img in current_secondary:
+            desired_secondary.append((img.media_id, img.image_url, img.alt_text))
+
+    # 3. Khử trùng với ảnh đại diện hoặc tự đôn ảnh đầu tiên nếu chưa có ảnh đại diện
+    if desired_primary is not None:
+        p_media_id, p_url, _ = desired_primary
+        filtered_secondary: List[tuple[Optional[int], str, Optional[str]]] = []
+        seen_urls: set[str] = {p_url} if p_media_id is None else set()
+        for s_mid, s_url, s_alt in desired_secondary:
+            if p_media_id is not None and s_mid == p_media_id:
+                continue
+            if p_media_id is None and s_mid is None and s_url in seen_urls:
+                continue
+            if s_mid is None:
+                seen_urls.add(s_url)
+            filtered_secondary.append((s_mid, s_url, s_alt))
+        desired_secondary = filtered_secondary
+    elif desired_secondary:
+        desired_primary = desired_secondary.pop(0)
+
+    # 4. Ghi lại toàn bộ product_images và đồng bộ cột cache trên products
+    product.images.clear()
+    db.flush()
+
+    if desired_primary is not None:
+        p_mid, p_url, p_alt = desired_primary
+        product.primary_media_id = p_mid
+        product.primary_image_url = p_url
+        product.images.append(
+            ProductImage(
+                product_id=product.id,
+                media_id=p_mid,
+                image_url=p_url,
+                alt_text=p_alt,
+                display_order=0,
+                is_primary=True,
+            )
+        )
+    else:
+        product.primary_media_id = None
+        product.primary_image_url = None
+
+    for idx, (s_mid, s_url, s_alt) in enumerate(desired_secondary, start=1):
+        product.images.append(
+            ProductImage(
+                product_id=product.id,
+                media_id=s_mid,
+                image_url=s_url,
+                alt_text=s_alt,
+                display_order=idx,
+                is_primary=False,
+            )
+        )
+
+
 def slugify(text: str) -> str:
     """Tạo slug đơn giản từ tên sản phẩm."""
     text = text.lower().strip()
@@ -189,18 +327,7 @@ def slugify(text: str) -> str:
 
 def create_product(db: Session, product_in: ProductCreate) -> Product:
     """Tạo mới sản phẩm kết hợp liên kết media_id hoặc URL trực tiếp."""
-    # 1. Resolve primary image URL từ media_id nếu có
-    primary_image_url = product_in.primary_image_url
-    if product_in.primary_media_id:
-        media = db.get(MediaFile, product_in.primary_media_id)
-        if not media:
-            raise NotFoundException(
-                message=f"Không tìm thấy tệp media với ID {product_in.primary_media_id}.",
-                error_code="MEDIA_NOT_FOUND",
-            )
-        primary_image_url = media.url
-
-    # 2. Xử lý slug
+    # 1. Xử lý slug
     slug = product_in.slug or slugify(product_in.name)
     existing_slug = db.scalar(select(Product).where(Product.slug == slug))
     if existing_slug:
@@ -215,8 +342,6 @@ def create_product(db: Session, product_in: ProductCreate) -> Product:
         rental_price_per_day=product_in.rental_price_per_day,
         stock=product_in.stock,
         category=product_in.category,
-        primary_media_id=product_in.primary_media_id,
-        primary_image_url=primary_image_url,
     )
     db.add(product)
     db.flush()
@@ -230,19 +355,17 @@ def create_product(db: Session, product_in: ProductCreate) -> Product:
     )
     _validate_product_service_pricing(db, product)
 
-    # 3. Thêm các ảnh phụ nếu có
-    if product_in.image_media_ids:
-        for idx, m_id in enumerate(product_in.image_media_ids):
-            media = db.get(MediaFile, m_id)
-            if media:
-                img = ProductImage(
-                    product_id=product.id,
-                    media_id=m_id,
-                    image_url=media.url,
-                    display_order=idx,
-                    is_primary=(m_id == product_in.primary_media_id),
-                )
-                db.add(img)
+    # 2. Đồng bộ ảnh đại diện (tối đa 1) và bộ sưu tập ảnh phụ
+    _sync_product_images(
+        db=db,
+        product=product,
+        has_primary_media_id=product_in.primary_media_id is not None,
+        primary_media_id=product_in.primary_media_id,
+        has_primary_image_url=product_in.primary_image_url is not None,
+        primary_image_url=product_in.primary_image_url,
+        has_image_media_ids=product_in.image_media_ids is not None,
+        image_media_ids=product_in.image_media_ids,
+    )
 
     db.commit()
     return get_product_by_id(db, product.id)  # type: ignore[return-value]
@@ -319,7 +442,7 @@ def get_product_by_id(db: Session, product_id: int) -> Optional[Product]:
 
 
 def update_product(db: Session, product: Product, product_in: ProductUpdate) -> Product:
-    """Cập nhật thông tin sản phẩm và danh mục N-N."""
+    """Cập nhật thông tin sản phẩm, danh mục N-N và bộ sưu tập hình ảnh."""
     update_data = product_in.model_dump(exclude_unset=True)
 
     has_cat_ids = "category_ids" in update_data
@@ -329,14 +452,12 @@ def update_product(db: Session, product: Product, product_in: ProductUpdate) -> 
     new_primary_cat_id = update_data.pop("primary_category_id", None)
     new_legacy_cat = update_data.pop("category", None)
 
-    if "primary_media_id" in update_data and update_data["primary_media_id"]:
-        media = db.get(MediaFile, update_data["primary_media_id"])
-        if not media:
-            raise NotFoundException(
-                message=f"Không tìm thấy tệp media với ID {update_data['primary_media_id']}.",
-                error_code="MEDIA_NOT_FOUND",
-            )
-        update_data["primary_image_url"] = media.url
+    has_primary_media_id = "primary_media_id" in update_data
+    has_primary_image_url = "primary_image_url" in update_data
+    has_image_media_ids = "image_media_ids" in update_data
+    new_primary_media_id = update_data.pop("primary_media_id", None)
+    new_primary_image_url = update_data.pop("primary_image_url", None)
+    new_image_media_ids = update_data.pop("image_media_ids", None)
 
     for field, value in update_data.items():
         setattr(product, field, value)
@@ -351,6 +472,17 @@ def update_product(db: Session, product: Product, product_in: ProductUpdate) -> 
             clear_legacy=(has_legacy_cat and new_legacy_cat is None and not has_cat_ids and not has_primary_cat_id),
         )
     _validate_product_service_pricing(db, product)
+
+    _sync_product_images(
+        db=db,
+        product=product,
+        has_primary_media_id=has_primary_media_id,
+        primary_media_id=new_primary_media_id,
+        has_primary_image_url=has_primary_image_url,
+        primary_image_url=new_primary_image_url,
+        has_image_media_ids=has_image_media_ids,
+        image_media_ids=new_image_media_ids,
+    )
 
     db.commit()
     return get_product_by_id(db, product.id)  # type: ignore[return-value]

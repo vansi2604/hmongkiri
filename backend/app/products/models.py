@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.categories.models import ProductCategoryLink
 from app.core.database import Base
@@ -33,11 +33,12 @@ class Product(Base):
         default=lambda: datetime.now(timezone.utc),
     )
 
-    # Danh sách ảnh phụ của sản phẩm
+    # Danh sách hình ảnh của sản phẩm (ảnh đại diện đứng đầu, sau đó theo thứ tự display_order)
     images: Mapped[List["ProductImage"]] = relationship(
         "ProductImage",
         back_populates="product",
         cascade="all, delete-orphan",
+        order_by="desc(ProductImage.is_primary), ProductImage.display_order, ProductImage.id",
     )
 
     # Liên kết N-N với bảng product_categories
@@ -110,6 +111,30 @@ class Product(Base):
 
 class ProductImage(Base):
     __tablename__ = "product_images"
+    __table_args__ = (
+        Index(
+            "uq_product_images_single_primary",
+            "product_id",
+            unique=True,
+            sqlite_where=text("is_primary = 1"),
+            postgresql_where=text("is_primary IS TRUE"),
+        ),
+        Index(
+            "uq_product_images_product_media",
+            "product_id",
+            "media_id",
+            unique=True,
+            sqlite_where=text("media_id IS NOT NULL"),
+            postgresql_where=text("media_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_product_images_product_order",
+            "product_id",
+            "is_primary",
+            "display_order",
+            "id",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     product_id: Mapped[int] = mapped_column(
@@ -121,10 +146,17 @@ class ProductImage(Base):
     media_id: Mapped[Optional[int]] = mapped_column(
         Integer,
         ForeignKey("media_files.id", ondelete="SET NULL"),
+        index=True,
         nullable=True,
     )
     image_url: Mapped[str] = mapped_column(String(500), nullable=False)
-    display_order: Mapped[int] = mapped_column(Integer, default=0)
-    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    alt_text: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    display_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
 
     product: Mapped["Product"] = relationship("Product", back_populates="images")

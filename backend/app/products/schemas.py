@@ -9,6 +9,7 @@ class ProductImageResponse(BaseModel):
     id: int
     media_id: Optional[int] = None
     image_url: str
+    alt_text: Optional[str] = None
     display_order: int
     is_primary: bool
 
@@ -61,6 +62,10 @@ class ProductUpdate(BaseModel):
     )
     primary_media_id: Optional[int] = None
     primary_image_url: Optional[str] = None
+    image_media_ids: Optional[List[int]] = Field(
+        default=None,
+        description="Cập nhật danh sách ID media cho bộ sưu tập ảnh phụ (truyền [] để xóa hết ảnh phụ)",
+    )
     is_active: Optional[bool] = None
 
 

@@ -8,6 +8,8 @@ interface MediaGridProps {
   files: MediaFile[];
   isLoading: boolean;
   selectedIds: number[];
+  alwaysMultiSelect?: boolean;
+  showSelectionOrder?: boolean;
   onSelect: (file: MediaFile, multi: boolean) => void;
   onOpenPreview?: (file: MediaFile) => void;
   onQuickCopy?: (file: MediaFile) => void;
@@ -19,6 +21,8 @@ export function MediaGrid({
   files,
   isLoading,
   selectedIds,
+  alwaysMultiSelect = false,
+  showSelectionOrder = false,
   onSelect,
   onOpenPreview,
   onQuickCopy,
@@ -64,18 +68,23 @@ export function MediaGrid({
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4 p-4">
-      {files.map((file) => (
-        <MediaCard
-          key={file.id}
-          file={file}
-          isSelected={selectedIds.includes(file.id)}
-          onSelect={onSelect}
-          onOpenPreview={onOpenPreview}
-          onQuickCopy={onQuickCopy}
-          onToggleAvatarAllowed={onToggleAvatarAllowed}
-          onRequestDelete={onRequestDelete}
-        />
-      ))}
+      {files.map((file) => {
+        const orderIndex = selectedIds.indexOf(file.id);
+        return (
+          <MediaCard
+            key={file.id}
+            file={file}
+            isSelected={orderIndex >= 0}
+            selectionOrder={showSelectionOrder && orderIndex >= 0 ? orderIndex + 1 : undefined}
+            alwaysMultiSelect={alwaysMultiSelect}
+            onSelect={onSelect}
+            onOpenPreview={onOpenPreview}
+            onQuickCopy={onQuickCopy}
+            onToggleAvatarAllowed={onToggleAvatarAllowed}
+            onRequestDelete={onRequestDelete}
+          />
+        );
+      })}
     </div>
   );
 }

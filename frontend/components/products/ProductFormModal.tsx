@@ -150,12 +150,27 @@ export function ProductFormModal({
         setStock(productToEdit.stock ?? 0);
         setDescription(productToEdit.description || '');
         setIsActive(productToEdit.is_active ?? true);
-        setPrimaryMediaId(productToEdit.primary_media_id ?? null);
-        setPrimaryImageUrl(productToEdit.primary_image_url || productToEdit.imageUrl || null);
+
+        const primaryFromImages = productToEdit.images?.find((img) => img.is_primary);
+        const resolvedPrimaryMediaId =
+          productToEdit.primary_media_id ?? primaryFromImages?.media_id ?? null;
+        const resolvedPrimaryUrl =
+          productToEdit.primary_image_url ||
+          primaryFromImages?.image_url ||
+          productToEdit.imageUrl ||
+          null;
+
+        setPrimaryMediaId(resolvedPrimaryMediaId);
+        setPrimaryImageUrl(resolvedPrimaryUrl);
 
         if (productToEdit.images && productToEdit.images.length > 0) {
+          const detailImages = productToEdit.images.filter(
+            (img) =>
+              !img.is_primary &&
+              (resolvedPrimaryMediaId === null || img.media_id !== resolvedPrimaryMediaId)
+          );
           setGalleryImages(
-            productToEdit.images.map((img) => ({
+            detailImages.map((img) => ({
               mediaId: img.media_id,
               imageUrl: img.image_url,
             }))
@@ -274,16 +289,66 @@ export function ProductFormModal({
       const selected = files[0];
       setPrimaryMediaId(selected.id);
       setPrimaryImageUrl(selected.url);
+      // Nếu ảnh này đang nằm trong gallery phụ thì gỡ khỏi gallery để tránh trùng lặp
+      setGalleryImages((prev) => prev.filter((item) => item.mediaId !== selected.id));
     }
   };
 
-  // Xử lý chọn ảnh phụ từ Media Picker
+  // Xử lý chọn nhiều ảnh phụ từ Media Picker (tự động khử trùng lặp)
   const handleSelectGalleryMedia = (files: MediaFile[]) => {
-    const newItems: GalleryImageItem[] = files.map((f) => ({
-      mediaId: f.id,
-      imageUrl: f.url,
-    }));
-    setGalleryImages((prev) => [...prev, ...newItems]);
+    setGalleryImages((prev) => {
+      const existingMediaIds = new Set(
+        prev.map((item) => item.mediaId).filter((id): id is number => typeof id === 'number')
+      );
+      if (primaryMediaId !== null) {
+        existingMediaIds.add(primaryMediaId);
+      }
+      const additions: GalleryImageItem[] = [];
+      for (const f of files) {
+        if (existingMediaIds.has(f.id)) continue;
+        existingMediaIds.add(f.id);
+        additions.push({
+          mediaId: f.id,
+          imageUrl: f.url,
+        });
+      }
+      return [...prev, ...additions];
+    });
+  };
+
+  // Đưa 1 ảnh phụ lên làm ảnh đại diện (hoán đổi với ảnh đại diện cũ nếu có)
+  const handlePromoteGalleryToPrimary = (index: number) => {
+    const target = galleryImages[index];
+    if (!target) return;
+
+    const prevPrimaryMediaId = primaryMediaId;
+    const prevPrimaryUrl = primaryImageUrl;
+
+    setPrimaryMediaId(target.mediaId ?? null);
+    setPrimaryImageUrl(target.imageUrl);
+
+    setGalleryImages((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      if (prevPrimaryUrl && prevPrimaryMediaId !== target.mediaId) {
+        next.splice(index, 0, {
+          mediaId: prevPrimaryMediaId,
+          imageUrl: prevPrimaryUrl,
+        });
+      }
+      return next;
+    });
+  };
+
+  // Di chuyển thứ tự ảnh phụ sang trái / phải
+  const handleMoveGalleryImage = (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= galleryImages.length) return;
+    setGalleryImages((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIndex, 0, moved);
+      return next;
+    });
   };
 
   // Xóa ảnh phụ khỏi album
@@ -348,8 +413,8 @@ export function ProductFormModal({
           stock: Number(stock),
           description: description.trim() || undefined,
           is_active: isActive,
-          primary_media_id: primaryMediaId ?? undefined,
-          primary_image_url: primaryImageUrl ?? undefined,
+          primary_media_id: primaryMediaId,
+          primary_image_url: primaryImageUrl,
           image_media_ids: galleryImages
             .map((item) => item.mediaId)
             .filter((id): id is number => typeof id === 'number'),
@@ -710,7 +775,13 @@ export function ProductFormModal({
                       Ảnh Đại Diện Chính (Primary Thumbnail)
                     </span>
                     <span className="text-[11px] text-stone-500 block truncate max-w-xs font-mono">
-                      {primaryMediaId ? `Media ID: #${primaryMediaId} • ${primaryImageUrl}` : 'Chưa chọn ảnh chính'}
+                      {primaryImageUrl
+                        ? primaryMediaId
+                          ? `Media ID: #${primaryMediaId} • ${primaryImageUrl}`
+                          : primaryImageUrl
+                        : galleryImages.length > 0
+                          ? 'Chưa chọn riêng • Hệ thống sẽ tự lấy ảnh #1 làm đại diện khi lưu'
+                          : 'Tùy chọn • Chưa chọn ảnh chính'}
                     </span>
                   </div>
                 </div>
@@ -749,39 +820,77 @@ export function ProductFormModal({
                     onClick={() => setIsGalleryPickerOpen(true)}
                     className="px-3 py-1.5 rounded-lg border border-stone-300 hover:bg-stone-100 text-stone-700 text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    + Thêm ảnh từ Thư viện
+                    + Thêm nhiều ảnh từ Thư viện
                   </button>
                 </div>
 
                 {galleryImages.length === 0 ? (
                   <div className="border border-dashed border-stone-300 rounded-2xl p-6 text-center text-stone-400 text-xs bg-stone-50/50">
-                    Chưa có ảnh phụ nào trong bộ sưu tập. Nhấn nút &quot;Thêm ảnh&quot; để chọn thêm ảnh chi tiết hoa văn.
+                    Chưa có ảnh phụ nào trong bộ sưu tập. Nhấn nút &quot;+ Thêm nhiều ảnh từ Thư viện&quot; để chọn hoặc tải lên nhiều ảnh góc chụp khác nhau.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
-                    {galleryImages.map((img, idx) => (
-                      <div
-                        key={idx}
-                        className="relative aspect-square rounded-xl overflow-hidden border border-stone-200 bg-stone-100 group"
-                      >
-                        <img
-                          src={getProductImageUrl({ primary_image_url: img.imageUrl })}
-                          alt={`Gallery ${idx + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveGalleryImage(idx)}
-                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-stone-900/80 hover:bg-rose-600 text-white flex items-center justify-center text-[10px] font-bold opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                          title="Xóa ảnh này"
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
+                    {galleryImages.map((img, idx) => {
+                      const willAutoPromote = !primaryImageUrl && idx === 0;
+                      return (
+                        <div
+                          key={`${img.mediaId ?? img.imageUrl}-${idx}`}
+                          className={`relative aspect-square rounded-xl overflow-hidden border bg-stone-100 group ${
+                            willAutoPromote ? 'border-amber-500 ring-1 ring-amber-400' : 'border-stone-200'
+                          }`}
                         >
-                          ✕
-                        </button>
-                        <span className="absolute bottom-1 left-1 px-1.5 py-0.2 rounded-xs bg-black/60 text-white text-[9px] font-mono">
-                          #{idx + 1}
-                        </span>
-                      </div>
-                    ))}
+                          <img
+                            src={getProductImageUrl({ primary_image_url: img.imageUrl })}
+                            alt={`Gallery ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveGalleryImage(idx)}
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-stone-900/80 hover:bg-rose-600 text-white flex items-center justify-center text-[10px] font-bold opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                            title="Xóa ảnh này"
+                          >
+                            ✕
+                          </button>
+                          <span className="absolute top-1 left-1 px-1.5 py-0.2 rounded-xs bg-black/65 text-white text-[9px] font-mono">
+                            #{idx + 1}
+                          </span>
+                          {willAutoPromote && (
+                            <span className="absolute bottom-7 left-1 right-1 text-center px-1 py-0.5 rounded bg-amber-500/95 text-stone-950 text-[9px] font-bold truncate">
+                              Tự làm đại diện
+                            </span>
+                          )}
+                          <div className="absolute inset-x-0 bottom-0 p-1 bg-black/70 flex items-center justify-between gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveGalleryImage(idx, -1)}
+                              className="px-1.5 py-0.5 rounded bg-white/20 hover:bg-white/40 text-white text-[10px] disabled:opacity-30 cursor-pointer"
+                              title="Di chuyển sang trái"
+                            >
+                              ←
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePromoteGalleryToPrimary(idx)}
+                              className="px-1.5 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-stone-950 text-[9px] font-bold cursor-pointer truncate"
+                              title="Đặt ảnh này làm ảnh đại diện chính"
+                            >
+                              ★ Đại diện
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === galleryImages.length - 1}
+                              onClick={() => handleMoveGalleryImage(idx, 1)}
+                              className="px-1.5 py-0.5 rounded bg-white/20 hover:bg-white/40 text-white text-[10px] disabled:opacity-30 cursor-pointer"
+                              title="Di chuyển sang phải"
+                            >
+                              →
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

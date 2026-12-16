@@ -563,6 +563,8 @@ export default function DashboardProductsPage() {
                   const catStyle = getCategoryBadgeStyle(prod.category);
                   const imageUrl = getProductImageUrl(prod);
 
+                  const extraImageCount = (prod.images || []).filter((img) => !img.is_primary).length;
+
                   return (
                     <tr
                       key={prod.id}
@@ -580,9 +582,9 @@ export default function DashboardProductsPage() {
                               className="w-full h-full object-cover"
                               loading="lazy"
                             />
-                            {prod.images && prod.images.length > 0 && (
+                            {extraImageCount > 0 && (
                               <span className="absolute bottom-0.5 right-0.5 bg-black/70 text-white text-[8px] px-1 rounded-xs font-mono">
-                                +{prod.images.length}
+                                +{extraImageCount}
                               </span>
                             )}
                           </div>

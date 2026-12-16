@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ProductImageGallery } from "@/components/products/ProductImageGallery";
 import { ProductPurchasePanel } from "@/components/products/ProductPurchasePanel";
 import { formatVND } from "@/lib/utils";
 import { productService } from "@/services/product.service";
@@ -67,45 +68,17 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
             {/* Left: Product Gallery (5 cols) */}
             <div className="lg:col-span-5 space-y-3">
-              <div className="aspect-square rounded-2xl overflow-hidden bg-stone-100 border border-stone-200 relative group">
-                <img
-                  src={mainImageUrl}
-                  alt={product.name}
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
-                  <span className="bg-rose-700 text-white text-[11px] font-bold px-2 py-0.5 rounded-sm uppercase tracking-wider shadow-xs">
-                    HMONGKIRI
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shadow-2xs ${
-                      allowTailor && !allowBuy
-                        ? "bg-amber-100 text-amber-900 border-amber-300"
-                        : stockInfo.badgeClass
-                    }`}
-                  >
-                    {allowTailor && !allowBuy ? "✂️ May theo yêu cầu" : stockInfo.label}
-                  </span>
-                </div>
-              </div>
-
-              {/* Album ảnh phụ nếu có */}
-              {product.images && product.images.length > 0 && (
-                <div className="grid grid-cols-4 gap-2 pt-1">
-                  {product.images.map((img, i) => (
-                    <div
-                      key={img.id || i}
-                      className="aspect-square rounded-xl overflow-hidden border border-stone-200 bg-stone-50 cursor-pointer hover:border-amber-600 transition-colors"
-                    >
-                      <img
-                        src={getProductImageUrl({ primary_image_url: img.image_url })}
-                        alt={`Chi tiết ${i + 1}`}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  ))}
-                </div>
-              )}
+              <ProductImageGallery
+                productName={product.name}
+                primaryImageUrl={mainImageUrl}
+                images={product.images || []}
+                badgeText={allowTailor && !allowBuy ? "✂️ May theo yêu cầu" : stockInfo.label}
+                badgeClassName={
+                  allowTailor && !allowBuy
+                    ? "bg-amber-100 text-amber-900 border-amber-300"
+                    : stockInfo.badgeClass
+                }
+              />
 
               {/* Share & Wishlist Bar */}
               <div className="flex items-center justify-between text-xs text-stone-500 pt-2 px-1">

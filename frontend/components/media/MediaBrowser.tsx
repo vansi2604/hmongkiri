@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   MediaFile,
   MediaFolder,
@@ -25,6 +25,8 @@ interface MediaBrowserProps {
   mode?: MediaLibraryMode;
   isPickerMode?: boolean;
   multipleSelection?: boolean;
+  initialFolder?: MediaFolder | string;
+  allowUploadInPicker?: boolean;
   externalSelectedIds?: number[];
   onSelectFiles?: (files: MediaFile[]) => void;
   refreshTrigger?: number;
@@ -36,6 +38,8 @@ export function MediaBrowser({
   mode = 'images',
   isPickerMode = false,
   multipleSelection = true,
+  initialFolder,
+  allowUploadInPicker = false,
   externalSelectedIds,
   onSelectFiles,
   refreshTrigger = 0,
@@ -43,6 +47,7 @@ export function MediaBrowser({
   onStatsChanged,
 }: MediaBrowserProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [folderFilter, setFolderFilter] = useState<string>(initialFolder ? String(initialFolder) : '');
   const [skip, setSkip] = useState(0);
   const [limit, setLimit] = useState(50);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -54,6 +59,7 @@ export function MediaBrowser({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [selectedIds, setSelectedIds] = useState<number[]>(externalSelectedIds ?? []);
+  const selectedFileCacheRef = useRef<Map<number, MediaFile>>(new Map());
   const [activeFile, setActiveFile] = useState<MediaFile | null>(null);
 
   const [previewFile, setPreviewFile] = useState<MediaFile | null>(null);
@@ -61,11 +67,12 @@ export function MediaBrowser({
   const [deleteConflictMessage, setDeleteConflictMessage] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const canUpload = !isPickerMode && (mode === 'images' || mode === 'videos');
+  const canUpload = (mode === 'images' || mode === 'videos') && (!isPickerMode || allowUploadInPicker);
   const canManageAvatars = !isPickerMode && (mode === 'images' || mode === 'avatars');
   const canDelete = !isPickerMode && (mode === 'images' || mode === 'videos');
   const uploadFolder =
-    mode === 'videos' ? MediaFolder.VIDEOS_PRODUCTS : MediaFolder.PRODUCTS_ORIGINALS;
+    (initialFolder ? String(initialFolder) : '') ||
+    (mode === 'videos' ? MediaFolder.VIDEOS_PRODUCTS : MediaFolder.PRODUCTS_ORIGINALS);
 
   const buildQueryParams = useCallback((): MediaListParams => {
     if (mode === 'videos') {
@@ -87,18 +94,20 @@ export function MediaBrowser({
       };
     }
     return {
+      folder: folderFilter || undefined,
       media_type: MediaType.IMAGE,
       exclude_private: true,
       skip,
       limit,
     };
-  }, [mode, skip, limit]);
+  }, [mode, folderFilter, skip, limit]);
 
   const fetchMediaList = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
     try {
       const data = await mediaService.getList(buildQueryParams());
+      data.forEach((f) => selectedFileCacheRef.current.set(f.id, f));
       setFiles(data);
     } catch (err: unknown) {
       setErrorMessage(getErrorMessage(err, 'Không thể tải danh sách tệp tin'));
@@ -115,6 +124,7 @@ export function MediaBrowser({
       try {
         const data = await mediaService.getList(buildQueryParams());
         if (!ignore) {
+          data.forEach((f) => selectedFileCacheRef.current.set(f.id, f));
           setFiles(data);
         }
       } catch (err: unknown) {
@@ -152,8 +162,20 @@ export function MediaBrowser({
     );
   }, [files, searchQuery]);
 
+  const emitSelectedFiles = useCallback(
+    (ids: number[]) => {
+      if (!isPickerMode || !onSelectFiles) return;
+      const selectedList = ids
+        .map((id) => selectedFileCacheRef.current.get(id) ?? files.find((f) => f.id === id))
+        .filter((x): x is MediaFile => Boolean(x));
+      onSelectFiles(selectedList);
+    },
+    [isPickerMode, onSelectFiles, files]
+  );
+
   const handleSelectFile = (file: MediaFile, isMulti: boolean) => {
     setActiveFile(file);
+    selectedFileCacheRef.current.set(file.id, file);
 
     if (isPickerMode && !multipleSelection) {
       const nextIds = [file.id];
@@ -162,21 +184,15 @@ export function MediaBrowser({
       return;
     }
 
-    const nextIds = isMulti
+    const effectiveMulti = isMulti || (isPickerMode && multipleSelection);
+    const nextIds = effectiveMulti
       ? selectedIds.includes(file.id)
         ? selectedIds.filter((id) => id !== file.id)
         : [...selectedIds, file.id]
       : [file.id];
 
     setSelectedIds(nextIds);
-    if (isPickerMode && onSelectFiles) {
-      const selectedMap = new Map<number, MediaFile>();
-      files.forEach((f) => {
-        if (nextIds.includes(f.id)) selectedMap.set(f.id, f);
-      });
-      if (nextIds.includes(file.id)) selectedMap.set(file.id, file);
-      onSelectFiles(nextIds.map((id) => selectedMap.get(id)).filter((x): x is MediaFile => Boolean(x)));
-    }
+    emitSelectedFiles(nextIds);
   };
 
   const handleClearSelection = () => {
@@ -187,12 +203,27 @@ export function MediaBrowser({
   };
 
   const handleUploadSuccess = (newFiles: MediaFile[]) => {
+    newFiles.forEach((f) => selectedFileCacheRef.current.set(f.id, f));
     setFiles((prev) => {
       const existingIds = new Set(newFiles.map((f) => f.id));
       return [...newFiles, ...prev.filter((f) => !existingIds.has(f.id))];
     });
     if (newFiles.length > 0) {
       setActiveFile(newFiles[0]);
+      if (isPickerMode && onSelectFiles) {
+        if (multipleSelection) {
+          const mergedIds = Array.from(new Set([...selectedIds, ...newFiles.map((f) => f.id)]));
+          setSelectedIds(mergedIds);
+          const resolved = mergedIds
+            .map((id) => selectedFileCacheRef.current.get(id) ?? files.find((f) => f.id === id))
+            .filter((x): x is MediaFile => Boolean(x));
+          onSelectFiles(resolved);
+        } else {
+          setSelectedIds([newFiles[0].id]);
+          onSelectFiles([newFiles[0]]);
+        }
+        setIsDropzoneOpen(false);
+      }
     }
     onStatsChanged?.();
   };
@@ -305,7 +336,9 @@ export function MediaBrowser({
   };
 
   const summaryText = isPickerMode
-    ? 'Chọn từ Kho Ảnh tập trung rồi bấm Xác nhận chọn để áp dụng.'
+    ? multipleSelection
+      ? 'Bấm trực tiếp vào từng ảnh để chọn nhiều ảnh, hoặc bấm "☁️ Tải Lên Ảnh" để thêm ảnh mới.'
+      : 'Chọn 1 ảnh từ Kho Ảnh hoặc tải lên ảnh mới trực tiếp.'
     : mode === 'avatars'
       ? 'Danh sách ảnh đại diện cho phép khách hàng lựa chọn. Bấm "+ Thêm ảnh làm ảnh đại diện" để chọn từ Kho Ảnh.'
       : mode === 'videos'
@@ -366,12 +399,48 @@ export function MediaBrowser({
           </div>
         )}
 
+        {isPickerMode && initialFolder && mode === 'images' && (
+          <div className="px-4 py-2 border-b border-stone-200 bg-white flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-stone-500 font-medium">Nguồn ảnh:</span>
+            <button
+              type="button"
+              onClick={() => {
+                setFolderFilter(String(initialFolder));
+                setSkip(0);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                folderFilter === String(initialFolder)
+                  ? 'bg-stone-900 text-white'
+                  : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+              }`}
+            >
+              Thư mục {String(initialFolder)}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFolderFilter('');
+                setSkip(0);
+              }}
+              className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                folderFilter === ''
+                  ? 'bg-stone-900 text-white'
+                  : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+              }`}
+            >
+              Tất cả ảnh công khai
+            </button>
+          </div>
+        )}
+
         <div className="flex-1 overflow-y-auto">
           {viewMode === 'grid' ? (
             <MediaGrid
               files={filteredFiles}
               isLoading={isLoading}
               selectedIds={selectedIds}
+              alwaysMultiSelect={isPickerMode && multipleSelection}
+              showSelectionOrder={isPickerMode && multipleSelection}
               onSelect={handleSelectFile}
               onOpenPreview={(f) => setPreviewFile(f)}
               onToggleAvatarAllowed={canManageAvatars ? handleToggleAvatarAllowed : undefined}
@@ -382,6 +451,7 @@ export function MediaBrowser({
               files={filteredFiles}
               isLoading={isLoading}
               selectedIds={selectedIds}
+              alwaysMultiSelect={isPickerMode && multipleSelection}
               onSelect={handleSelectFile}
               onOpenPreview={(f) => setPreviewFile(f)}
               onToggleAvatarAllowed={canManageAvatars ? handleToggleAvatarAllowed : undefined}

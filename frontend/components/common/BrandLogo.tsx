@@ -76,7 +76,7 @@ export function BrandLogo({
 
   const logoImage = (
     <div
-      className={`relative ${currentSize.container} overflow-hidden bg-[#faf8f5] border border-amber-900/15 shadow-xs flex-shrink-0 group-hover:scale-105 group-hover:shadow-md transition-all duration-200`}
+      className={`relative ${currentSize.container} overflow-hidden bg-[#faf8f5] border border-amber-900/15 shadow-xs shrink-0 group-hover:scale-105 group-hover:shadow-md transition-all duration-200`}
     >
       <Image
         src={effectiveLogoSrc}
@@ -139,7 +139,7 @@ export function BrandLogo({
   const content = (
     <div
       className={`flex items-center gap-2 sm:gap-3 ${
-        variant === "admin" ? "min-w-0" : "flex-shrink-0"
+        variant === "admin" ? "min-w-0" : "shrink-0"
       } ${className}`}
     >
       {logoImage}

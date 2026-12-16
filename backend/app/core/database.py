@@ -94,11 +94,185 @@ def _migrate_sqlite_products_category(target_engine) -> None:
                 conn.execute(text("PRAGMA foreign_keys = ON"))
 
 
+def _migrate_product_images(target_engine, is_sqlite: bool) -> None:
+    """Chuẩn hóa bảng `product_images` (cột bổ sung, partial unique indexes) và backfill ảnh chính từ `products`."""
+    with target_engine.begin() as conn:
+        if is_sqlite:
+            cols = [row[1] for row in conn.execute(text("PRAGMA table_info(product_images)")).fetchall()]
+            if not cols:
+                return
+            if "alt_text" not in cols:
+                conn.execute(text("ALTER TABLE product_images ADD COLUMN alt_text VARCHAR(255)"))
+            if "created_at" not in cols:
+                conn.execute(text("ALTER TABLE product_images ADD COLUMN created_at DATETIME"))
+                conn.execute(
+                    text("UPDATE product_images SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL")
+                )
+
+            # Dọn dữ liệu cũ trùng (nếu có) trước khi tạo partial unique index
+            conn.execute(
+                text(
+                    """
+                    UPDATE product_images
+                    SET is_primary = 0
+                    WHERE is_primary = 1
+                      AND id NOT IN (
+                          SELECT MIN(id)
+                          FROM product_images
+                          WHERE is_primary = 1
+                          GROUP BY product_id
+                      )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    DELETE FROM product_images
+                    WHERE media_id IS NOT NULL
+                      AND id NOT IN (
+                          SELECT MIN(id)
+                          FROM product_images
+                          WHERE media_id IS NOT NULL
+                          GROUP BY product_id, media_id
+                      )
+                    """
+                )
+            )
+
+            conn.execute(
+                text(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_product_images_single_primary
+                    ON product_images (product_id)
+                    WHERE is_primary = 1
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_product_images_product_media
+                    ON product_images (product_id, media_id)
+                    WHERE media_id IS NOT NULL
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    CREATE INDEX IF NOT EXISTS ix_product_images_product_order
+                    ON product_images (product_id, is_primary, display_order, id)
+                    """
+                )
+            )
+
+            # Backfill ảnh đại diện của các sản phẩm cũ vào product_images nếu chưa có dòng is_primary=1
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO product_images (
+                        product_id, media_id, image_url, alt_text, display_order, is_primary, created_at
+                    )
+                    SELECT
+                        p.id,
+                        p.primary_media_id,
+                        COALESCE(NULLIF(TRIM(p.primary_image_url), ''), mf.url),
+                        p.name,
+                        0,
+                        1,
+                        COALESCE(p.created_at, CURRENT_TIMESTAMP)
+                    FROM products p
+                    LEFT JOIN media_files mf ON mf.id = p.primary_media_id
+                    WHERE (p.primary_media_id IS NOT NULL OR NULLIF(TRIM(p.primary_image_url), '') IS NOT NULL)
+                      AND COALESCE(NULLIF(TRIM(p.primary_image_url), ''), mf.url) IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM product_images pi
+                          WHERE pi.product_id = p.id AND pi.is_primary = 1
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM product_images pi
+                          WHERE pi.product_id = p.id
+                            AND p.primary_media_id IS NOT NULL
+                            AND pi.media_id = p.primary_media_id
+                      )
+                    """
+                )
+            )
+        else:
+            conn.execute(
+                text("ALTER TABLE product_images ADD COLUMN IF NOT EXISTS alt_text VARCHAR(255)")
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE product_images ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP"
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_product_images_single_primary
+                    ON product_images (product_id)
+                    WHERE is_primary IS TRUE
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_product_images_product_media
+                    ON product_images (product_id, media_id)
+                    WHERE media_id IS NOT NULL
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    CREATE INDEX IF NOT EXISTS ix_product_images_product_order
+                    ON product_images (product_id, is_primary, display_order, id)
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO product_images (
+                        product_id, media_id, image_url, alt_text, display_order, is_primary, created_at
+                    )
+                    SELECT
+                        p.id,
+                        p.primary_media_id,
+                        COALESCE(NULLIF(TRIM(p.primary_image_url), ''), mf.url),
+                        p.name,
+                        0,
+                        TRUE,
+                        COALESCE(p.created_at, CURRENT_TIMESTAMP)
+                    FROM products p
+                    LEFT JOIN media_files mf ON mf.id = p.primary_media_id
+                    WHERE (p.primary_media_id IS NOT NULL OR NULLIF(TRIM(p.primary_image_url), '') IS NOT NULL)
+                      AND COALESCE(NULLIF(TRIM(p.primary_image_url), ''), mf.url) IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM product_images pi
+                          WHERE pi.product_id = p.id AND pi.is_primary IS TRUE
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM product_images pi
+                          WHERE pi.product_id = p.id
+                            AND p.primary_media_id IS NOT NULL
+                            AND pi.media_id = p.primary_media_id
+                      )
+                    """
+                )
+            )
+
+
 def init_db() -> None:
     """Tự động khởi tạo bảng và migrate cột bổ sung nhẹ cho SQLite khi dev."""
     Base.metadata.create_all(bind=engine)
     if settings.database_url.startswith("sqlite"):
         _migrate_sqlite_products_category(engine)
+        _migrate_product_images(engine, is_sqlite=True)
         with engine.begin() as conn:
             try:
                 # 1. Migrate media_files
@@ -120,6 +294,7 @@ def init_db() -> None:
             except Exception:
                 pass
     elif settings.database_url.startswith("postgresql"):
+        _migrate_product_images(engine, is_sqlite=False)
         with engine.begin() as conn:
             row = conn.execute(
                 text(

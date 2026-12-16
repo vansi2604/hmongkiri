@@ -18,6 +18,7 @@ export interface ProductImage {
   product_id?: number;
   media_id: number | null;
   image_url: string;
+  alt_text?: string | null;
   display_order: number;
   is_primary: boolean;
 }
@@ -95,7 +96,7 @@ export interface ProductUpdatePayload {
   category_ids?: number[];
   primary_category_id?: number | null;
   primary_media_id?: number | null;
-  primary_image_url?: string;
+  primary_image_url?: string | null;
   is_active?: boolean;
   image_media_ids?: number[];
 }

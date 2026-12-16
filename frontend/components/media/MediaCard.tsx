@@ -10,6 +10,8 @@ import { mediaService } from '@/services/media.service';
 interface MediaCardProps {
   file: MediaFile;
   isSelected: boolean;
+  selectionOrder?: number;
+  alwaysMultiSelect?: boolean;
   onSelect: (file: MediaFile, multi: boolean) => void;
   onOpenPreview?: (file: MediaFile) => void;
   onQuickCopy?: (file: MediaFile) => void;
@@ -20,6 +22,8 @@ interface MediaCardProps {
 export function MediaCard({
   file,
   isSelected,
+  selectionOrder,
+  alwaysMultiSelect = false,
   onSelect,
   onOpenPreview,
   onQuickCopy,
@@ -51,8 +55,8 @@ export function MediaCard({
   return (
     <div
       onClick={(e) => {
-        // Nếu giữ Shift hoặc Ctrl thì multi-select, ngược lại chọn đơn
-        onSelect(file, e.shiftKey || e.metaKey || e.ctrlKey);
+        // Trong chế độ picker chọn nhiều, click trực tiếp sẽ bật/tắt chọn ảnh mà không cần giữ Ctrl/Shift
+        onSelect(file, alwaysMultiSelect || e.shiftKey || e.metaKey || e.ctrlKey);
       }}
       className={`group relative rounded-2xl border transition-all duration-200 overflow-hidden cursor-pointer select-none bg-white ${
         isSelected
@@ -99,13 +103,15 @@ export function MediaCard({
         {/* Checkbox chọn ở góc trên bên trái */}
         <div
           onClick={handleCheckboxClick}
-          className={`absolute top-2.5 left-2.5 z-20 w-6 h-6 rounded-lg flex items-center justify-center transition-all ${
+          className={`absolute top-2.5 left-2.5 z-20 min-w-6 h-6 px-1.5 rounded-lg flex items-center justify-center transition-all ${
             isSelected
               ? 'bg-amber-700 text-white shadow-xs'
               : 'bg-white/80 backdrop-blur-xs text-transparent group-hover:text-stone-300 border border-stone-300 hover:border-amber-700'
           }`}
         >
-          <span className="text-xs font-black">{isSelected ? '✓' : '•'}</span>
+          <span className="text-[11px] font-black">
+            {isSelected ? (selectionOrder !== undefined ? `#${selectionOrder}` : '✓') : '•'}
+          </span>
         </div>
 
         {/* Badge Loại file & Dung lượng ở góc trên bên phải */}

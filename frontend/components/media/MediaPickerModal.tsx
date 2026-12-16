@@ -20,6 +20,7 @@ export function MediaPickerModal({
   onClose,
   onSelect,
   multiple = false,
+  targetFolder,
   title = 'Chọn ảnh từ Kho Ảnh tập trung',
   confirmLabel,
 }: MediaPickerModalProps) {
@@ -55,8 +56,8 @@ export function MediaPickerModal({
             <h2 className="text-base font-bold text-stone-900">{title}</h2>
             <p className="text-xs text-stone-500">
               {multiple
-                ? 'Tích chọn một hoặc nhiều ảnh có sẵn trong Kho Ảnh rồi bấm áp dụng'
-                : 'Chọn 1 ảnh có sẵn trong Kho Ảnh rồi bấm áp dụng'}
+                ? 'Click chọn nhiều ảnh có sẵn hoặc tải ảnh mới trực tiếp rồi bấm xác nhận'
+                : 'Chọn 1 ảnh có sẵn hoặc tải ảnh mới trực tiếp rồi bấm xác nhận'}
             </p>
           </div>
 
@@ -66,7 +67,7 @@ export function MediaPickerModal({
               target="_blank"
               rel="noopener noreferrer"
               className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 text-xs font-semibold transition-colors"
-              title="Mở Kho Ảnh tập trung để tải lên ảnh mới"
+              title="Mở Kho Ảnh tập trung để quản lý toàn bộ media"
             >
               <span>☁️ Mở Kho Ảnh Media</span>
               <span className="text-amber-700">↗</span>
@@ -81,12 +82,14 @@ export function MediaPickerModal({
           </div>
         </div>
 
-        {/* Nội dung Modal: chỉ chọn từ Kho Ảnh tập trung */}
+        {/* Nội dung Modal: chọn từ Kho Ảnh hoặc tải lên trực tiếp */}
         <div className="flex-1 overflow-hidden p-4 relative">
           <MediaBrowser
             mode="images"
             isPickerMode={true}
             multipleSelection={multiple}
+            initialFolder={targetFolder}
+            allowUploadInPicker={true}
             externalSelectedIds={externalSelectedIds}
             onSelectFiles={(files) => setSelectedFiles(files)}
           />
