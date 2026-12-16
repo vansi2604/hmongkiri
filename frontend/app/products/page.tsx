@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { EcommerceProductGrid } from "@/components/features/EcommerceProductGrid";
 import { VoucherStrip } from "@/components/features/VoucherStrip";
+import { FreeshipHeaderBadge } from "@/components/products/ProductShippingWidgets";
 import { productService } from "@/services/product.service";
 import type { Product } from "@/types/product";
 
@@ -47,6 +48,8 @@ function ProductGridSkeleton() {
 interface ProductsSearchParams {
   search?: string;
   category?: string;
+  on_sale?: string;
+  promotion_id?: string;
 }
 
 // Component async chuyên biệt để truy vấn danh sách sản phẩm bên trong Suspense
@@ -59,12 +62,19 @@ async function ProductsGridFeed({
   const search = typeof resolved.search === "string" ? resolved.search.trim() : "";
   const category =
     typeof resolved.category === "string" ? resolved.category.trim().toUpperCase() : "";
+  const onSale = resolved.on_sale === "true" ? true : undefined;
+  const promotionId =
+    resolved.promotion_id && !Number.isNaN(Number(resolved.promotion_id))
+      ? Number(resolved.promotion_id)
+      : undefined;
 
   let products: Product[] = [];
 
   try {
     products = await productService.getProducts({
       search: search || undefined,
+      on_sale: onSale,
+      promotion_id: promotionId,
       limit: 100,
     });
   } catch (error) {
@@ -72,13 +82,19 @@ async function ProductsGridFeed({
     products = [];
   }
 
+  const pageTitle = search
+    ? `KẾT QUẢ TÌM KIẾM: "${search}"`
+    : promotionId || onSale
+      ? "SẢN PHẨM ĐANG KHUYẾN MÃI"
+      : "TẤT CẢ SẢN PHẨM ĐANG MỞ BÁN";
+
   return (
     <EcommerceProductGrid
-      key={`${search}-${category}`}
+      key={`${search}-${category}-${onSale ?? ""}-${promotionId ?? ""}`}
       products={products}
       initialCategory={category || "all"}
       searchQuery={search || undefined}
-      title={search ? `KẾT QUẢ TÌM KIẾM: "${search}"` : "TẤT CẢ SẢN PHẨM ĐANG MỞ BÁN"}
+      title={pageTitle}
     />
   );
 }
@@ -110,11 +126,7 @@ export default function ProductsPage({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start md:self-auto text-xs">
-            <span className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-              🚚 100% Freeship Đơn Từ 300K
-            </span>
-          </div>
+          <FreeshipHeaderBadge />
         </div>
       </div>
 

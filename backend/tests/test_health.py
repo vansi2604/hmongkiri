@@ -236,14 +236,14 @@ def test_update_profile_username_and_password(client):
             "current_password": "OldPassword123",
             "new_password": "NewPassword456",
             "full_name": "Tên Mới Sau Cập Nhật",
-            "address": "Sapa, Lào Cai",
+            "address": "TCP - Sín Chéng, Lào Cai",
         },
     )
     assert update_res.status_code == 200
     updated_data = update_res.json()
     assert updated_data["username"] == new_suffix
     assert updated_data["profile"]["full_name"] == "Tên Mới Sau Cập Nhật"
-    assert updated_data["profile"]["address"] == "Sapa, Lào Cai"
+    assert updated_data["profile"]["address"] == "TCP - Sín Chéng, Lào Cai"
 
     # 6. Đăng nhập với mật khẩu cũ -> Thất bại 401
     old_login = client.post(

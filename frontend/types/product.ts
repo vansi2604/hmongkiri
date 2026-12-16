@@ -4,6 +4,7 @@
  */
 
 import type { CategoryBrief } from '@/types/category';
+import type { ServicePricingInfo } from '@/types/promotion';
 
 // Danh mục sản phẩm chuẩn theo Backend (legacy enum tương thích ngược)
 export enum ProductCategory {
@@ -41,6 +42,9 @@ export interface Product {
   is_for_sale?: boolean;
   is_for_rent?: boolean;
   is_for_tailor?: boolean;
+  sale_pricing?: ServicePricingInfo | null;
+  rental_pricing?: ServicePricingInfo | null;
+  tailor_pricing?: ServicePricingInfo | null;
   created_at?: string;
   images?: ProductImage[];
 
@@ -110,6 +114,8 @@ export interface ProductListParams {
   limit?: number;
   is_active?: boolean;
   include_inactive?: boolean;
+  on_sale?: boolean;
+  promotion_id?: number;
 }
 
 // Interfaces phụ trợ cho Storefront

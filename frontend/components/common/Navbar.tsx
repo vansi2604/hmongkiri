@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useAuth } from "@/contexts/auth-context";
 import { useCart } from "@/contexts/cart-context";
+import { formatFreeShippingThresholdLabel } from "@/config/site-settings";
 import { useSettings } from "@/contexts/settings-context";
 import { getImageUrl } from "@/lib/api-client";
 import { BrandLogo } from "@/components/common/BrandLogo";
@@ -31,7 +32,13 @@ export function Navbar() {
                 HOT
               </span>
               <span className="truncate">
-                🚚 Miễn phí vận chuyển toàn quốc cho đơn từ 300K | 🔥 Đặt may đo cá nhân hóa theo số đo
+                {settings.freeShippingEnabled ? (
+                  <>
+                    🚚 Miễn phí vận chuyển toàn quốc cho{" "}
+                    {formatFreeShippingThresholdLabel(settings.freeShippingThreshold)} |{" "}
+                  </>
+                ) : null}
+                🔥 Đặt may đo cá nhân hóa theo số đo
               </span>
             </div>
 

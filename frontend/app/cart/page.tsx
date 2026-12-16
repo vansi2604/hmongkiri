@@ -4,14 +4,17 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
 import { useCart } from "@/contexts/cart-context";
-import { getErrorMessage } from "@/lib/errors";
+import { useSettings } from "@/contexts/settings-context";
+import { formatFreeShippingThresholdLabel } from "@/config/site-settings";
+import { getErrorMessage, parseApiError } from "@/lib/errors";
 import { formatVND } from "@/lib/utils";
 import { getProductImageUrl } from "@/utils/product.utils";
 import type { OrderResponse, PaymentMethod } from "@/types/order";
 
 export default function CartPage() {
   const { user, isAuthenticated } = useAuth();
-  const { cart, isLoading, updateItem, removeItem, clearCart, checkout } = useCart();
+  const { cart, isLoading, refreshCart, updateItem, removeItem, clearCart, checkout } = useCart();
+  const { settings } = useSettings();
 
   const [deselectedIds, setDeselectedIds] = useState<number[]>([]);
   const [busyItemId, setBusyItemId] = useState<number | null>(null);
@@ -56,6 +59,20 @@ export default function CartPage() {
   const selectedSubtotal = useMemo(
     () => selectedItems.reduce((sum, item) => sum + item.subtotal, 0),
     [selectedItems]
+  );
+
+  const selectedOriginalSubtotal = useMemo(
+    () =>
+      selectedItems.reduce(
+        (sum, item) => sum + (item.original_unit_price ?? item.unit_price) * item.quantity,
+        0
+      ),
+    [selectedItems]
+  );
+
+  const selectedTotalDiscount = useMemo(
+    () => Math.max(0, selectedOriginalSubtotal - selectedSubtotal),
+    [selectedOriginalSubtotal, selectedSubtotal]
   );
 
   const selectedCount = useMemo(
@@ -147,6 +164,10 @@ export default function CartPage() {
       setNotes("");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
+      const apiErr = parseApiError(err);
+      if (apiErr?.error_code === "PROMOTION_QUOTA_EXCEEDED") {
+        await refreshCart();
+      }
       setCartError(getErrorMessage(err, "Đặt hàng không thành công. Vui lòng thử lại."));
     } finally {
       setIsCheckingOut(false);
@@ -216,6 +237,23 @@ export default function CartPage() {
                 <span className="text-stone-500">Phương thức TT:</span>
                 <strong className="text-stone-900">{createdOrder.payment_method}</strong>
               </div>
+              {createdOrder.discount_amount && createdOrder.discount_amount > 0 ? (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-stone-500">Giá gốc:</span>
+                    <span className="text-stone-500 line-through">
+                      {formatVND(createdOrder.subtotal_amount ?? createdOrder.total_amount)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-stone-500">Ưu đãi áp dụng:</span>
+                    <strong className="text-emerald-700">
+                      -{formatVND(createdOrder.discount_amount)}
+                      {createdOrder.promotion_name ? ` (${createdOrder.promotion_name})` : ""}
+                    </strong>
+                  </div>
+                </>
+              ) : null}
               <div className="flex justify-between">
                 <span className="text-stone-500">Tổng thanh toán:</span>
                 <strong className="text-rose-700 text-sm">{formatVND(createdOrder.total_amount)}</strong>
@@ -359,10 +397,20 @@ export default function CartPage() {
                           </Link>
                         </h3>
 
-                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
                           <span className="text-sm font-black text-rose-600">
                             {formatVND(item.unit_price)}
                           </span>
+                          {item.original_unit_price && item.original_unit_price > item.unit_price && (
+                            <span className="text-xs text-stone-400 line-through">
+                              {formatVND(item.original_unit_price)}
+                            </span>
+                          )}
+                          {item.promotion_name && (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-semibold">
+                              🏷️ {item.promotion_name}
+                            </span>
+                          )}
                           {item.product.is_for_rent && (
                             <Link
                               href={`/rentals?productId=${item.product_id}`}
@@ -535,12 +583,46 @@ export default function CartPage() {
 
                 <div className="space-y-2 text-xs text-stone-600 pt-2 border-t border-stone-100">
                   <div className="flex justify-between">
-                    <span>Tạm tính ({selectedCount} sp)</span>
-                    <span className="font-semibold text-stone-900">{formatVND(selectedSubtotal)}</span>
+                    <span>Giá gốc ({selectedCount} sp)</span>
+                    <span className="font-semibold text-stone-900">
+                      {formatVND(selectedOriginalSubtotal)}
+                    </span>
                   </div>
-                  <div className="flex justify-between">
+                  {selectedTotalDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-semibold">
+                      <span>Tiết kiệm khuyến mãi</span>
+                      <span>-{formatVND(selectedTotalDiscount)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-start gap-2">
                     <span>Phí vận chuyển</span>
-                    <span className="text-emerald-700 font-medium">Miễn phí toàn quốc</span>
+                    {settings.freeShippingEnabled ? (
+                      selectedSubtotal >= settings.freeShippingThreshold ? (
+                        <span className="text-emerald-700 font-semibold text-right">
+                          Miễn phí toàn quốc
+                          {settings.freeShippingThreshold > 0 && (
+                            <span className="block text-[10px] font-normal text-stone-500">
+                              Đạt ngưỡng {formatFreeShippingThresholdLabel(settings.freeShippingThreshold)}
+                            </span>
+                          )}
+                        </span>
+                      ) : (
+                        <span className="text-amber-800 font-semibold text-right">
+                          Theo biểu phí ĐVVC
+                          <span className="block text-[10px] font-normal text-amber-700">
+                            Mua thêm{" "}
+                            {formatVND(
+                              Math.max(0, settings.freeShippingThreshold - selectedSubtotal)
+                            )}{" "}
+                            để được miễn ship
+                          </span>
+                        </span>
+                      )
+                    ) : (
+                      <span className="text-stone-600 font-medium text-right">
+                        Theo biểu phí đơn vị vận chuyển
+                      </span>
+                    )}
                   </div>
                 </div>
 

@@ -118,8 +118,13 @@ def update_site_setting(
 
     effective_type = update_data.get("setting_type", setting.setting_type)
     effective_value = update_data.get("setting_value", setting.setting_value)
+    effective_key = update_data.get("setting_key", setting.setting_key)
     try:
-        validate_setting_value_for_type(effective_type, effective_value)
+        validate_setting_value_for_type(
+            effective_type,
+            effective_value,
+            setting_key=effective_key,
+        )
     except ValueError as exc:
         raise BadRequestException(
             message=str(exc),

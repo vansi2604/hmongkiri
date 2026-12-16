@@ -12,6 +12,7 @@ from app.core.exceptions import BadRequestException, ConflictException, NotFound
 from app.media.models import MediaFile
 from app.products.models import Product, ProductImage
 from app.products.schemas import ProductCreate, ProductUpdate
+from app.promotions.pricing import attach_product_pricings
 
 
 def _product_load_options():
@@ -379,10 +380,12 @@ def get_products(
     include_children: bool = True,
     is_active: Optional[bool] = True,
     search: Optional[str] = None,
+    on_sale: Optional[bool] = None,
+    promotion_id: Optional[int] = None,
     skip: int = 0,
     limit: int = 50,
 ) -> List[Product]:
-    """Lấy danh sách sản phẩm có bộ lọc đa danh mục N-N và phân trang."""
+    """Lấy danh sách sản phẩm có bộ lọc đa danh mục N-N, khuyến mãi và phân trang."""
     stmt = select(Product).options(*_product_load_options())
     if is_active is not None:
         stmt = stmt.where(Product.is_active == is_active)
@@ -427,18 +430,36 @@ def get_products(
 
     if search:
         stmt = stmt.where(Product.name.ilike(f"%{search}%"))
-    stmt = stmt.order_by(Product.id.desc()).offset(skip).limit(limit)
-    return list(db.scalars(stmt).all())
+    stmt = stmt.order_by(Product.id.desc())
+
+    if on_sale is not None or promotion_id is not None:
+        candidates = attach_product_pricings(db, list(db.scalars(stmt).all()))
+        filtered: List[Product] = []
+        for prod in candidates:
+            pricings = (prod.sale_pricing, prod.rental_pricing, prod.tailor_pricing)
+            has_sale = any(p.is_on_sale for p in pricings)
+            if on_sale is not None and has_sale != on_sale:
+                continue
+            if promotion_id is not None and not any(p.promotion_id == promotion_id for p in pricings):
+                continue
+            filtered.append(prod)
+        return filtered[skip : skip + limit]
+
+    products = list(db.scalars(stmt.offset(skip).limit(limit)).all())
+    return attach_product_pricings(db, products)
 
 
 def get_product_by_id(db: Session, product_id: int) -> Optional[Product]:
-    """Tìm sản phẩm theo ID kèm danh mục và ảnh."""
+    """Tìm sản phẩm theo ID kèm danh mục, ảnh và giá khuyến mãi."""
     stmt = (
         select(Product)
         .options(*_product_load_options())
         .where(Product.id == product_id)
     )
-    return db.scalar(stmt)
+    product = db.scalar(stmt)
+    if product is not None:
+        attach_product_pricings(db, [product])
+    return product
 
 
 def update_product(db: Session, product: Product, product_in: ProductUpdate) -> Product:

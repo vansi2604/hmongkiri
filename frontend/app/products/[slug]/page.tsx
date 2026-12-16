@@ -2,6 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ProductImageGallery } from "@/components/products/ProductImageGallery";
 import { ProductPurchasePanel } from "@/components/products/ProductPurchasePanel";
+import {
+  ProductFreeshipVoucherChip,
+  ProductGuaranteesStrip,
+  ProductShippingBlock,
+} from "@/components/products/ProductShippingWidgets";
 import { formatVND } from "@/lib/utils";
 import { productService } from "@/services/product.service";
 import {
@@ -11,6 +16,7 @@ import {
   formatCurrency,
   getCategoryLabel,
   getProductImageUrl,
+  getServicePricing,
   getStockBadge,
 } from "@/utils/product.utils";
 
@@ -34,18 +40,17 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
     notFound();
   }
 
-  const discount =
-    product.discountPercent ||
-    (product.originalPrice && product.originalPrice > product.price
-      ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
-      : null);
-
   const mainImageUrl = getProductImageUrl(product);
   const categoryLabel = getCategoryLabel(product.category);
   const stockInfo = getStockBadge(product.stock ?? 0);
   const allowBuy = canBuyProduct(product);
   const allowRent = canRentProduct(product);
   const allowTailor = canTailorProduct(product);
+
+  const salePricing = getServicePricing(product, "BUY");
+  const rentalPricing = getServicePricing(product, "RENT");
+  const tailorPricing = getServicePricing(product, "TAILOR");
+  const primaryPricing = allowTailor && !allowBuy ? tailorPricing : salePricing;
 
   return (
     <main className="min-h-screen py-4 sm:py-6 bg-stone-100/50 pb-20 md:pb-12">
@@ -132,25 +137,31 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
               {/* Mức Giá Theo Hình Thức Kinh Doanh (Bán / Thuê / May đo) */}
               <div className="bg-stone-50 rounded-2xl p-4 sm:p-5 border border-stone-200/90 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Giá Bán / Giá May Đo */}
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <span className="text-xs text-stone-500 uppercase tracking-wider font-bold block">
-                    {allowTailor && !allowBuy ? 'Giá may đo theo yêu cầu' : 'Giá mua đứt sản phẩm'}
+                    {allowTailor && !allowBuy ? "Giá may đo theo yêu cầu" : "Giá mua đứt sản phẩm"}
                   </span>
                   <div className="flex items-baseline gap-2 flex-wrap">
                     <span className="text-2xl sm:text-3xl font-black text-rose-600">
-                      {formatVND(product.price)}
+                      {formatVND(primaryPricing.final_price)}
                     </span>
-                    {product.originalPrice && product.originalPrice > product.price && (
-                      <span className="text-xs text-stone-400 line-through">
-                        {formatVND(product.originalPrice)}
-                      </span>
-                    )}
-                    {discount && (
+                    {primaryPricing.is_on_sale &&
+                      primaryPricing.original_price > primaryPricing.final_price && (
+                        <span className="text-xs text-stone-400 line-through">
+                          {formatVND(primaryPricing.original_price)}
+                        </span>
+                      )}
+                    {primaryPricing.is_on_sale && primaryPricing.discount_percent > 0 && (
                       <span className="bg-amber-400 text-amber-950 font-black text-[10px] px-1.5 py-0.5 rounded-md uppercase">
-                        -{discount}%
+                        -{primaryPricing.discount_percent}%
                       </span>
                     )}
                   </div>
+                  {primaryPricing.is_on_sale && primaryPricing.promotion_name && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold">
+                      🏷️ {primaryPricing.promotion_name}
+                    </span>
+                  )}
                   {allowTailor && !allowBuy && (
                     <span className="text-[11px] text-amber-800 font-medium block">
                       ✂️ Thanh toán trước 100%, xưởng tiến hành may theo số đo &amp; giao tận nơi
@@ -160,19 +171,62 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
 
                 {/* Giá Thuê Theo Ngày (chỉ hiện nếu sản phẩm cho thuê) */}
                 {allowRent ? (
-                  <div className="sm:border-l sm:border-stone-200 sm:pl-4 space-y-1">
+                  <div className="sm:border-l sm:border-stone-200 sm:pl-4 space-y-1.5">
                     <span className="text-xs text-stone-500 uppercase tracking-wider font-bold block">
                       Giá thuê trang phục
                     </span>
-                    <div className="flex items-baseline gap-1">
+                    <div className="flex items-baseline gap-2 flex-wrap">
                       <span className="text-2xl sm:text-3xl font-black text-emerald-700">
-                        {formatCurrency(product.rental_price_per_day)}
+                        {formatCurrency(rentalPricing.final_price)}
                       </span>
                       <span className="text-xs font-normal text-stone-500">/ngày</span>
+                      {rentalPricing.is_on_sale &&
+                        rentalPricing.original_price > rentalPricing.final_price && (
+                          <span className="text-xs text-stone-400 line-through">
+                            {formatCurrency(rentalPricing.original_price)}
+                          </span>
+                        )}
+                      {rentalPricing.is_on_sale && rentalPricing.discount_percent > 0 && (
+                        <span className="bg-emerald-600 text-white font-black text-[10px] px-1.5 py-0.5 rounded-md uppercase">
+                          -{rentalPricing.discount_percent}%
+                        </span>
+                      )}
                     </div>
+                    {rentalPricing.is_on_sale && rentalPricing.promotion_name && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
+                        🏷️ {rentalPricing.promotion_name}
+                      </span>
+                    )}
                     <span className="text-[11px] text-emerald-800 font-medium block">
                       ⚡ Vẫn hỗ trợ mua đứt bình thường khi còn hàng
                     </span>
+                  </div>
+                ) : allowTailor && allowBuy ? (
+                  <div className="sm:border-l sm:border-stone-200 sm:pl-4 space-y-1.5">
+                    <span className="text-xs text-stone-500 uppercase tracking-wider font-bold block">
+                      Giá may đo theo yêu cầu
+                    </span>
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <span className="text-2xl sm:text-3xl font-black text-amber-800">
+                        {formatVND(tailorPricing.final_price)}
+                      </span>
+                      {tailorPricing.is_on_sale &&
+                        tailorPricing.original_price > tailorPricing.final_price && (
+                          <span className="text-xs text-stone-400 line-through">
+                            {formatVND(tailorPricing.original_price)}
+                          </span>
+                        )}
+                      {tailorPricing.is_on_sale && tailorPricing.discount_percent > 0 && (
+                        <span className="bg-amber-400 text-amber-950 font-black text-[10px] px-1.5 py-0.5 rounded-md uppercase">
+                          -{tailorPricing.discount_percent}%
+                        </span>
+                      )}
+                    </div>
+                    {tailorPricing.is_on_sale && tailorPricing.promotion_name && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold">
+                        🏷️ {tailorPricing.promotion_name}
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <div className="sm:border-l sm:border-stone-200 sm:pl-4 space-y-1 flex flex-col justify-center">
@@ -181,8 +235,8 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
                     </span>
                     <span className="text-xs font-semibold text-stone-700">
                       {allowTailor
-                        ? '✂️ Nhận may đo theo số đo riêng'
-                        : '🛍️ Sản phẩm chỉ bán (không cho thuê)'}
+                        ? "✂️ Nhận may đo theo số đo riêng"
+                        : "🛍️ Sản phẩm chỉ bán (không cho thuê)"}
                     </span>
                   </div>
                 )}
@@ -198,25 +252,12 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
                   <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded text-xs font-semibold">
                     Giảm 100k
                   </span>
-                  <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded text-xs font-semibold">
-                    🚚 Freeship Xtra
-                  </span>
+                  <ProductFreeshipVoucherChip />
                 </div>
               </div>
 
               {/* Shipping Block */}
-              <div className="flex items-start gap-4 text-xs py-2 border-t border-stone-100">
-                <span className="text-stone-500 font-medium w-24 flex-shrink-0">Vận Chuyển:</span>
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-stone-800 font-semibold">
-                    <span>🚚 Miễn phí vận chuyển</span>
-                    <span className="text-[11px] font-normal text-stone-500">cho đơn hàng từ 300.000₫</span>
-                  </div>
-                  <p className="text-stone-500 text-[11px]">
-                    Gửi từ: <strong className="text-stone-700">{product.location || "Sa Pa, Lào Cai"}</strong> | Nhận hàng sau 2-3 ngày
-                  </p>
-                </div>
-              </div>
+              <ProductShippingBlock location={product.location} />
 
               {/* Mô tả chất liệu di sản */}
               {product.description && (
@@ -238,11 +279,7 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
               />
 
               {/* Guarantees */}
-              <div className="grid grid-cols-3 gap-2 pt-3 text-[11px] text-stone-600 text-center bg-stone-50 p-2.5 rounded-xl">
-                <div>🛡️ 7 Ngày Trả Hàng</div>
-                <div>✦ 100% Thủ Công Bản Địa</div>
-                <div>🚚 Freeship Xtra</div>
-              </div>
+              <ProductGuaranteesStrip />
             </div>
           </div>
         </div>

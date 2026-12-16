@@ -24,6 +24,13 @@ from app.orders.services import (
     validate_payment_method,
 )
 from app.products.models import Product
+from app.promotions.pricing import (
+    build_category_ancestor_map,
+    consume_promotion_quota,
+    load_active_promotions,
+    resolve_product_service_pricing,
+    utc_now_naive,
+)
 from app.rentals.models import RentalBooking
 
 
@@ -195,11 +202,16 @@ def _ensure_product_addable(
 
 
 def build_cart_response(cart: Cart, db: Session | None = None) -> CartResponse:
-    """Chuyển đổi ORM Cart thành response kèm tính toán subtotal và kiểm tra khả dụng."""
+    """Chuyển đổi ORM Cart thành response kèm tính toán subtotal sau giảm giá và kiểm tra khả dụng."""
     item_responses: list[CartItemResponse] = []
     total_items = 0
+    original_subtotal = 0.0
     subtotal = 0.0
     has_unavailable = False
+
+    now = utc_now_naive()
+    active_promos = load_active_promotions(db, now=now) if db is not None else []
+    ancestor_map = build_category_ancestor_map(db) if db is not None else {}
 
     for item in cart.items:
         product = item.product
@@ -209,9 +221,23 @@ def build_cart_response(cart: Cart, db: Session | None = None) -> CartResponse:
         if not is_available:
             has_unavailable = True
 
-        unit_price = float(product.price or 0.0)
+        sale_info, _ = resolve_product_service_pricing(
+            product=product,
+            service_mode="BUY",
+            active_promotions=active_promos,
+            ancestor_map=ancestor_map,
+            now=now,
+            quantity=item.quantity,
+        )
+        product._sale_pricing = sale_info  # type: ignore[attr-defined]
+
+        original_unit_price = float(sale_info.original_price)
+        unit_discount_amount = float(sale_info.discount_amount)
+        unit_price = float(sale_info.final_price)
+        line_original = round(original_unit_price * item.quantity, 2)
         line_subtotal = round(unit_price * item.quantity, 2)
         total_items += item.quantity
+        original_subtotal += line_original
         subtotal += line_subtotal
 
         item_responses.append(
@@ -221,8 +247,12 @@ def build_cart_response(cart: Cart, db: Session | None = None) -> CartResponse:
                 product_id=item.product_id,
                 size=item.size or None,
                 quantity=item.quantity,
+                original_unit_price=original_unit_price,
+                unit_discount_amount=unit_discount_amount,
                 unit_price=unit_price,
                 subtotal=line_subtotal,
+                promotion_id=sale_info.promotion_id,
+                promotion_name=sale_info.promotion_name,
                 is_available=is_available,
                 unavailable_reason=reason,
                 product=CartProductSummary.model_validate(product),
@@ -231,6 +261,10 @@ def build_cart_response(cart: Cart, db: Session | None = None) -> CartResponse:
             )
         )
 
+    rounded_original = round(original_subtotal, 2)
+    rounded_subtotal = round(subtotal, 2)
+    total_discount = max(0.0, round(rounded_original - rounded_subtotal, 2))
+
     return CartResponse(
         id=cart.id,
         user_id=cart.user_id,
@@ -238,7 +272,9 @@ def build_cart_response(cart: Cart, db: Session | None = None) -> CartResponse:
         items=item_responses,
         total_items=total_items,
         distinct_items=len(item_responses),
-        subtotal=round(subtotal, 2),
+        original_subtotal=rounded_original,
+        total_discount=total_discount,
+        subtotal=rounded_subtotal,
         has_unavailable_items=has_unavailable,
         created_at=cart.created_at,
         updated_at=cart.updated_at,
@@ -482,15 +518,44 @@ def checkout_cart(
         shipping_address=payload.shipping_address,
     )
 
+    now = utc_now_naive()
+    active_promos = load_active_promotions(db, now=now)
+    ancestor_map = build_category_ancestor_map(db)
+
+    subtotal_amount = 0.0
+    total_discount = 0.0
     total_amount = 0.0
     order_items: list[OrderItem] = []
+    applied_promos: list[tuple[int, str]] = []
 
     for cart_item in selected_items:
         product = _load_product_for_cart(db, cart_item.product_id)
         checked_product = _ensure_product_addable(product, cart_item.quantity, db=db)
-        unit_price = float(checked_product.price or 0.0)
+
+        sale_info, target_id = resolve_product_service_pricing(
+            product=checked_product,
+            service_mode="BUY",
+            active_promotions=active_promos,
+            ancestor_map=ancestor_map,
+            now=now,
+            quantity=cart_item.quantity,
+        )
+        if target_id is not None:
+            consume_promotion_quota(db, target_id, quantity=cart_item.quantity)
+
+        original_unit = float(sale_info.original_price)
+        unit_discount = float(sale_info.discount_amount)
+        unit_price = float(sale_info.final_price)
+        line_original = round(original_unit * cart_item.quantity, 2)
+        line_discount = round(unit_discount * cart_item.quantity, 2)
         line_subtotal = round(unit_price * cart_item.quantity, 2)
+
+        subtotal_amount += line_original
+        total_discount += line_discount
         total_amount += line_subtotal
+
+        if sale_info.promotion_id is not None and sale_info.promotion_name:
+            applied_promos.append((sale_info.promotion_id, sale_info.promotion_name))
 
         checked_product.stock -= cart_item.quantity
         order_items.append(
@@ -500,12 +565,24 @@ def checkout_cart(
                 product_slug=checked_product.slug,
                 size=cart_item.size or None,
                 quantity=cart_item.quantity,
+                original_unit_price=original_unit,
+                unit_discount_amount=unit_discount,
+                discount_amount=line_discount,
                 unit_price=unit_price,
                 subtotal=line_subtotal,
+                promotion_id=sale_info.promotion_id,
+                promotion_target_id=target_id,
+                promotion_name=sale_info.promotion_name,
             )
         )
 
+    final_subtotal = round(subtotal_amount, 2)
+    final_discount = round(total_discount, 2)
     final_total = round(total_amount, 2)
+    unique_promo_ids = {pid for pid, _ in applied_promos}
+    order_promo_id = applied_promos[0][0] if len(unique_promo_ids) == 1 else None
+    order_promo_name = applied_promos[0][1] if len(unique_promo_ids) == 1 else None
+
     order = Order(
         user_id=user_id,
         order_code=generate_order_code(),
@@ -513,6 +590,10 @@ def checkout_cart(
         customer_phone=customer_phone,
         shipping_address=shipping_address,
         order_type="BUY",
+        subtotal_amount=final_subtotal,
+        discount_amount=final_discount,
+        promotion_id=order_promo_id,
+        promotion_name=order_promo_name,
         total_amount=final_total,
         status="PENDING",
         notes=payload.notes,

@@ -12,6 +12,7 @@ import {
   canTailorProduct,
   getCategoryLabel,
   getProductImageUrl,
+  getServicePricing,
 } from "@/utils/product.utils";
 
 export interface ProductCardProps {
@@ -49,11 +50,23 @@ export function ProductCard({ product, className }: ProductCardProps) {
     }
   };
 
+  const salePricing = getServicePricing(product, "BUY");
+  const rentalPricing = getServicePricing(product, "RENT");
+  const tailorPricing = getServicePricing(product, "TAILOR");
+  const primaryPricing = isTailorOnly
+    ? tailorPricing
+    : allowBuy
+      ? salePricing
+      : allowRent
+        ? rentalPricing
+        : salePricing;
+
   const discount =
-    product.discountPercent ||
-    (product.originalPrice && product.originalPrice > product.price
-      ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
-      : null);
+    Math.max(
+      salePricing.is_on_sale ? salePricing.discount_percent : 0,
+      rentalPricing.is_on_sale ? rentalPricing.discount_percent : 0,
+      tailorPricing.is_on_sale ? tailorPricing.discount_percent : 0
+    ) || null;
 
   const imageUrl = getProductImageUrl(product);
   const soldCount = product.soldCount ?? 0;
@@ -99,7 +112,10 @@ export function ProductCard({ product, className }: ProductCardProps) {
         <div className="absolute bottom-2 left-2 z-10 flex flex-wrap items-center gap-1">
           {allowRent && (
             <div className="flex items-center gap-1 bg-emerald-700/90 backdrop-blur-xs text-white text-[10px] font-semibold px-2 py-0.5 rounded-full shadow-xs">
-              <span>👘</span> Thuê {formatVND(product.rental_price_per_day!)}/ng
+              <span>👘</span> Thuê {formatVND(rentalPricing.final_price)}/ng
+              {rentalPricing.is_on_sale && (
+                <span className="text-amber-300 font-black">(-{rentalPricing.discount_percent}%)</span>
+              )}
             </div>
           )}
           {allowTailor && (
@@ -128,14 +144,20 @@ export function ProductCard({ product, className }: ProductCardProps) {
         <div className="pt-2 border-t border-stone-100 space-y-1.5">
           <div className="flex items-baseline gap-1.5 flex-wrap">
             <span className="text-sm sm:text-base font-black text-rose-600">
-              {formatVND(product.price)}
+              {formatVND(primaryPricing.final_price)}
+              {!allowBuy && !isTailorOnly && allowRent ? "/ngày" : ""}
             </span>
-            {product.originalPrice && product.originalPrice > product.price && (
+            {primaryPricing.is_on_sale && primaryPricing.original_price > primaryPricing.final_price && (
               <span className="text-[11px] text-stone-400 line-through">
-                {formatVND(product.originalPrice)}
+                {formatVND(primaryPricing.original_price)}
               </span>
             )}
           </div>
+          {primaryPricing.is_on_sale && primaryPricing.promotion_name && (
+            <span className="inline-block text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded line-clamp-1">
+              🏷️ {primaryPricing.promotion_name}
+            </span>
+          )}
 
           {/* Rating, Sold Count */}
           <div className="flex items-center justify-between text-[11px] text-stone-500 pt-0.5">

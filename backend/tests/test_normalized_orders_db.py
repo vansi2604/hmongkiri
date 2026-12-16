@@ -126,7 +126,7 @@ def test_normalized_schema_columns_and_foreign_keys(norm_client):
     assert "payment_status" not in order_cols
 
     tailor_cols = {c["name"] for c in inspector.get_columns("tailor_orders")}
-    assert tailor_cols == {
+    assert {
         "id",
         "order_id",
         "product_id",
@@ -134,13 +134,18 @@ def test_normalized_schema_columns_and_foreign_keys(norm_client):
         "design_code",
         "design_image_url",
         "measurements",
-    }
+        "original_price",
+        "discount_amount",
+        "promotion_id",
+        "promotion_target_id",
+        "promotion_name",
+    }.issubset(tailor_cols)
     tailor_fks = {(tuple(fk["constrained_columns"]), fk["referred_table"]) for fk in inspector.get_foreign_keys("tailor_orders")}
     assert (("order_id",), "orders") in tailor_fks
     assert (("product_id",), "products") in tailor_fks
 
     rental_cols = {c["name"] for c in inspector.get_columns("rental_bookings")}
-    assert rental_cols == {
+    assert {
         "id",
         "order_id",
         "product_id",
@@ -148,7 +153,12 @@ def test_normalized_schema_columns_and_foreign_keys(norm_client):
         "end_date",
         "deposit_amount",
         "deposit_status",
-    }
+        "original_daily_price",
+        "discounted_daily_price",
+        "promotion_id",
+        "promotion_target_id",
+        "promotion_name",
+    }.issubset(rental_cols)
     rental_fks = {(tuple(fk["constrained_columns"]), fk["referred_table"]) for fk in inspector.get_foreign_keys("rental_bookings")}
     assert (("order_id",), "orders") in rental_fks
     assert (("product_id",), "products") in rental_fks

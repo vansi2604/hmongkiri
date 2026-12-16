@@ -13,6 +13,7 @@ import app.categories.models  # Register product_categories & links into Base.me
 import app.media.models  # Register media_files into Base.metadata
 import app.orders.models  # Register orders, order_items, payments, shipments into Base.metadata
 import app.products.models  # Register products & product_images into Base.metadata
+import app.promotions.models  # Register promotions & promotion_targets into Base.metadata
 import app.rentals.models  # Register rental_bookings into Base.metadata
 import app.settings.models  # Register site_settings model into Base.metadata
 import app.tailors.models  # Register tailor_orders into Base.metadata
@@ -24,6 +25,7 @@ from app.categories.router import router as categories_router
 from app.media.services import ensure_storage_hierarchy
 from app.media.router import router as media_router
 from app.products.router import router as products_router
+from app.promotions.router import router as promotions_router
 from app.rentals.router import router as rentals_router
 from app.tailors.router import router as tailors_router
 from app.orders.router import router as orders_router
@@ -89,6 +91,7 @@ def create_app() -> FastAPI:
     application.include_router(media_router, prefix=settings.api_v1_prefix)
     application.include_router(categories_router, prefix=settings.api_v1_prefix)
     application.include_router(products_router, prefix=settings.api_v1_prefix)
+    application.include_router(promotions_router, prefix=settings.api_v1_prefix)
     application.include_router(rentals_router, prefix=settings.api_v1_prefix)
     application.include_router(tailors_router, prefix=settings.api_v1_prefix)
     application.include_router(orders_router, prefix=settings.api_v1_prefix)
@@ -103,7 +106,7 @@ def create_app() -> FastAPI:
             "message": f"Welcome to {settings.app_name}",
             "version": "0.1.0",
             "docs": "/docs",
-            "modules": ["auth", "admin", "media", "categories", "products", "rentals", "tailors", "orders", "cart", "site-settings"],
+            "modules": ["auth", "admin", "media", "categories", "products", "promotions", "rentals", "tailors", "orders", "cart", "site-settings"],
         }
 
     @application.get("/health", tags=["Health"])

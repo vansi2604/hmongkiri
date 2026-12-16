@@ -85,6 +85,18 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
     'Chỉ hình ảnh hợp lệ mới có thể dùng làm ảnh đại diện.',
   PRIVATE_MEDIA_NOT_ALLOWED_FOR_AVATAR:
     'Tệp chứng từ riêng tư không thể dùng làm ảnh đại diện công khai.',
+  PROMOTION_NOT_FOUND: 'Không tìm thấy chiến dịch khuyến mãi.',
+  INVALID_PROMOTION_DISCOUNT:
+    'Mức giảm không hợp lệ (giảm % phải từ 1 đến 99, giảm VNĐ phải lớn hơn 0).',
+  INVALID_PROMOTION_SCHEDULE:
+    'Thời gian kết thúc chiến dịch phải sau thời gian bắt đầu.',
+  PROMOTION_SCOPE_EMPTY:
+    'Vui lòng chọn ít nhất 1 dịch vụ áp dụng và ít nhất 1 sản phẩm/danh mục (khi chọn phạm vi cụ thể).',
+  PROMOTION_QUOTA_INVALID:
+    'Giới hạn suất khuyến mãi phải >= 1 và không nhỏ hơn số suất đã sử dụng.',
+  PROMOTION_QUOTA_EXCEEDED:
+    'Suất khuyến mãi Flash Sale vừa hết trong lúc thanh toán. Giỏ hàng sẽ được cập nhật theo giá mới.',
+  PROMOTION_CODE_EXISTS: 'Mã định danh chiến dịch đã tồn tại. Vui lòng chọn mã khác.',
   VALIDATION_ERROR: 'Dữ liệu không đúng định dạng. Vui lòng kiểm tra lại các trường thông tin.',
 };
 

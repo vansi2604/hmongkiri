@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
 import {
   Product,
   ProductCategory,
@@ -11,7 +12,7 @@ import type { CategoryItem } from '@/types/category';
 import { MediaFile, MediaFolder } from '@/types/media';
 import { categoryService } from '@/services/category.service';
 import { productService } from '@/services/product.service';
-import { formatCurrency, generateProductSlug, getProductImageUrl } from '@/utils/product.utils';
+import { formatCurrency, generateProductSlug, getProductImageUrl, getServicePricing } from '@/utils/product.utils';
 import { MediaPickerModal } from '@/components/media/MediaPickerModal';
 
 interface ProductFormModalProps {
@@ -722,6 +723,65 @@ export function ProductFormModal({
                   </span>
                 </div>
               </div>
+
+              {/* Thông tin chiến dịch khuyến mãi đang áp dụng (Read-only) */}
+              {productToEdit && (
+                <div className="p-3.5 rounded-2xl bg-white border border-amber-200/90 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-amber-950 uppercase tracking-wider">
+                      🏷️ Chiến Dịch Khuyến Mãi Đang Áp Dụng
+                    </span>
+                    <Link
+                      href="/dashboard_control/promotions"
+                      className="text-[11px] font-bold text-amber-800 hover:text-amber-950 underline"
+                    >
+                      Quản lý chiến dịch →
+                    </Link>
+                  </div>
+                  {(() => {
+                    const rows = [
+                      { label: 'Mua đứt', info: getServicePricing(productToEdit, 'BUY') },
+                      { label: 'Cho thuê/ngày', info: getServicePricing(productToEdit, 'RENT') },
+                      { label: 'May đo', info: getServicePricing(productToEdit, 'TAILOR') },
+                    ].filter((r) => r.info.is_on_sale);
+
+                    if (rows.length === 0) {
+                      return (
+                        <p className="text-[11px] text-stone-500">
+                          Sản phẩm hiện đang bán theo giá gốc niêm yết (chưa thuộc chiến dịch giảm giá nào).
+                        </p>
+                      );
+                    }
+
+                    return (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {rows.map(({ label, info }) => (
+                          <div
+                            key={label}
+                            className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/70 text-[11px] space-y-0.5"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-bold text-stone-700">{label}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-rose-600 text-white font-black text-[10px]">
+                                -{info.discount_percent}%
+                              </span>
+                            </div>
+                            <div className="font-black text-rose-700">
+                              {formatCurrency(info.final_price)}{' '}
+                              <span className="font-normal line-through text-stone-400">
+                                {formatCurrency(info.original_price)}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-amber-900 font-medium truncate">
+                              {info.promotion_name || `Chiến dịch #${info.promotion_id}`}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
 
               {/* Trạng thái hiển thị */}
               <div className="pt-2 border-t border-stone-200/60 flex items-center justify-between">

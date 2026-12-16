@@ -13,6 +13,7 @@ import {
   getProductImageUrl,
   getCategoryLabel,
   getCategoryBadgeStyle,
+  getServicePricing,
 } from '@/utils/product.utils';
 import { ProductFormModal } from '@/components/products/ProductFormModal';
 import { ProductDeleteDialog } from '@/components/products/ProductDeleteDialog';
@@ -634,19 +635,60 @@ export default function DashboardProductsPage() {
 
                       {/* Cột 3: Giá Mua Đứt */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="font-bold text-stone-900 text-xs block">
-                          {formatCurrency(prod.price)}
-                        </span>
-                        <span className="text-[10px] text-stone-400">Giá bán lẻ</span>
+                        {(() => {
+                          const sp = getServicePricing(prod, 'BUY');
+                          const tp = getServicePricing(prod, 'TAILOR');
+                          const activeP = sp.is_on_sale ? sp : tp.is_on_sale ? tp : null;
+                          return activeP ? (
+                            <>
+                              <span className="font-bold text-rose-700 text-xs block">
+                                {formatCurrency(activeP.final_price)}{' '}
+                                <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-black">
+                                  -{activeP.discount_percent}%
+                                </span>
+                              </span>
+                              <span className="text-[10px] text-stone-400 line-through block">
+                                {formatCurrency(prod.price)}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-bold text-stone-900 text-xs block">
+                                {formatCurrency(prod.price)}
+                              </span>
+                              <span className="text-[10px] text-stone-400">Giá bán lẻ</span>
+                            </>
+                          );
+                        })()}
                       </td>
 
                       {/* Cột 4: Giá Thuê theo ngày */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="font-bold text-emerald-700 text-xs block">
-                          {formatCurrency(prod.rental_price_per_day)}
-                          <span className="text-[10px] font-normal text-stone-400">/ngày</span>
-                        </span>
-                        <span className="text-[10px] text-stone-400">Cho thuê</span>
+                        {(() => {
+                          const rp = getServicePricing(prod, 'RENT');
+                          return rp.is_on_sale ? (
+                            <>
+                              <span className="font-bold text-emerald-700 text-xs block">
+                                {formatCurrency(rp.final_price)}
+                                <span className="text-[10px] font-normal text-stone-400">/ngày</span>{' '}
+                                <span className="px-1 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[9px] font-black">
+                                  -{rp.discount_percent}%
+                                </span>
+                              </span>
+                              <span className="text-[10px] text-stone-400 line-through block">
+                                {formatCurrency(prod.rental_price_per_day)}/ngày
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-bold text-emerald-700 text-xs block">
+                                {formatCurrency(prod.rental_price_per_day)}
+                                <span className="text-[10px] font-normal text-stone-400">/ngày</span>
+                              </span>
+                              <span className="text-[10px] text-stone-400">Cho thuê</span>
+                            </>
+                          );
+                        })()}
                       </td>
 
                       {/* Cột 5: Tồn kho & Badge */}

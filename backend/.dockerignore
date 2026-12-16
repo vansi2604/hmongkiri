@@ -7,7 +7,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
-hmong_fashion.db
+hmongkiri.db
 *.db
 *.sqlite*
 uploads/

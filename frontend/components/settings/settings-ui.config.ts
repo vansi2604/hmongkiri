@@ -61,12 +61,12 @@ export const HOMEPAGE_TOGGLES: SectionToggleConfig[] = [
     title: "E-Commerce Trust Badges Strip",
     location: "Trang chủ • Ngay dưới Hero Banner",
     description:
-      "Dải cam kết dịch vụ (Miễn phí vận chuyển, Đổi trả 7 ngày, 100% vải lanh dệt tay, Voucher độc quyền, Giao hàng toàn quốc).",
+      "Dải cam kết dịch vụ (Đổi trả 7 ngày, 100% vải lanh dệt tay, Voucher độc quyền, Giao hàng toàn quốc và Miễn phí vận chuyển khi đang bật).",
   },
   {
     key: "showVoucherStrip",
     icon: "🏷️",
-    title: "Kho Mã Giảm Giá & Miễn Phí Vận Chuyển",
+    title: "Kho Mã Giảm Giá & Ưu Đãi",
     location: "Trang chủ & Trang sản phẩm • #vouchers",
     description:
       "Dải thẻ mã giảm giá (VoucherStrip) cho phép khách lưu mã khuyến mãi trước khi mua sắm.",
@@ -80,7 +80,7 @@ export const HEADER_TOGGLES: SectionToggleConfig[] = [
     title: "Top Utility Notification Bar",
     location: "Navbar • Thanh trên cùng toàn trang bán hàng",
     description:
-      "Thanh thông báo khuyến mãi freeship và các lối tắt nhanh (Tra cứu đơn hàng, May đo, Thuê trang phục).",
+      "Thanh thông báo ưu đãi đầu trang (tự động gắn/ẩn thông báo Freeship theo cấu hình) và các lối tắt nhanh.",
   },
 ];
 

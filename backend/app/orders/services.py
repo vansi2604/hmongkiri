@@ -12,6 +12,7 @@ from app.core.exceptions import (
 from app.orders.models import Order, Payment, Shipment
 from app.orders.schemas import OrderCreate, OrderUpdateStatus
 from app.products.models import Product
+from app.promotions.pricing import restore_promotion_quota
 
 
 def generate_order_code() -> str:
@@ -110,6 +111,8 @@ def create_order(
         customer_phone=customer_phone,
         shipping_address=shipping_address,
         order_type=order_type_upper,
+        subtotal_amount=order_in.total_amount,
+        discount_amount=0.0,
         total_amount=order_in.total_amount,
         status="PENDING",
         notes=order_in.notes,
@@ -160,13 +163,15 @@ def get_order_by_code(db: Session, order_code: str) -> Optional[Order]:
 
 
 def _restore_buy_order_stock(db: Session, order: Order) -> None:
-    """Hoàn trả tồn kho cho các sản phẩm trong đơn mua sắm khi hủy đơn."""
+    """Hoàn trả tồn kho và hạn mức khuyến mãi cho các sản phẩm trong đơn mua sắm khi hủy đơn."""
     if order.order_type == "BUY" and order.items:
         for item in order.items:
             if item.product_id:
                 product = db.get(Product, item.product_id)
                 if product:
                     product.stock = int(product.stock or 0) + int(item.quantity or 0)
+            if item.promotion_target_id:
+                restore_promotion_quota(db, item.promotion_target_id, quantity=int(item.quantity or 0))
 
 
 def _ensure_shipment(order: Order) -> Shipment:

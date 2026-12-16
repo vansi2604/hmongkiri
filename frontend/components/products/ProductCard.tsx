@@ -1,7 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
 import { Product } from '@/types/product';
-import { formatCurrency, getStockBadge, getProductImageUrl, getCategoryLabel } from '@/utils/product.utils';
+import {
+  formatCurrency,
+  getStockBadge,
+  getProductImageUrl,
+  getCategoryLabel,
+  getServicePricing,
+} from '@/utils/product.utils';
 
 interface ProductCardProps {
   product: Product;
@@ -15,6 +21,8 @@ interface ProductCardProps {
 export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '' }) => {
   const stockInfo = getStockBadge(product.stock ?? 0);
   const imageUrl = getProductImageUrl(product);
+  const salePricing = getServicePricing(product, 'BUY');
+  const rentalPricing = getServicePricing(product, 'RENT');
 
   return (
     <div
@@ -60,18 +68,32 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
         {/* 2 Mức Giá Song Song: Giá Mua & Giá Thuê */}
         <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between text-xs">
           <div>
-            <span className="text-[10px] text-stone-400 block font-medium">Giá mua đứt</span>
-            <span className="text-xs sm:text-sm font-black text-stone-900">
-              {formatCurrency(product.price)}
+            <span className="text-[10px] text-stone-400 block font-medium">
+              Giá mua đứt {salePricing.is_on_sale ? `(-${salePricing.discount_percent}%)` : ''}
             </span>
+            <span className="text-xs sm:text-sm font-black text-stone-900">
+              {formatCurrency(salePricing.final_price)}
+            </span>
+            {salePricing.is_on_sale && salePricing.original_price > salePricing.final_price && (
+              <span className="text-[10px] text-stone-400 line-through block">
+                {formatCurrency(salePricing.original_price)}
+              </span>
+            )}
           </div>
 
           <div className="text-right">
-            <span className="text-[10px] text-stone-400 block font-medium">Giá thuê</span>
+            <span className="text-[10px] text-stone-400 block font-medium">
+              Giá thuê {rentalPricing.is_on_sale ? `(-${rentalPricing.discount_percent}%)` : ''}
+            </span>
             <span className="text-xs sm:text-sm font-bold text-emerald-700">
-              {formatCurrency(product.rental_price_per_day)}
+              {formatCurrency(rentalPricing.final_price)}
               <span className="text-[9px] text-stone-400 font-normal">/ngày</span>
             </span>
+            {rentalPricing.is_on_sale && rentalPricing.original_price > rentalPricing.final_price && (
+              <span className="text-[10px] text-stone-400 line-through block">
+                {formatCurrency(rentalPricing.original_price)}
+              </span>
+            )}
           </div>
         </div>
       </div>

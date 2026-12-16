@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.promotions.schemas import ServicePricingInfo
+
 
 class CartProductSummary(BaseModel):
     """Thông tin tóm tắt sản phẩm gắn với từng dòng giỏ hàng."""
@@ -18,6 +20,7 @@ class CartProductSummary(BaseModel):
     is_for_sale: bool = True
     is_for_rent: bool = False
     is_for_tailor: bool = False
+    sale_pricing: ServicePricingInfo | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -81,8 +84,12 @@ class CartItemResponse(BaseModel):
     product_id: int
     size: str | None = None
     quantity: int
+    original_unit_price: float = 0.0
+    unit_discount_amount: float = 0.0
     unit_price: float
     subtotal: float
+    promotion_id: int | None = None
+    promotion_name: str | None = None
     is_available: bool
     unavailable_reason: str | None = None
     product: CartProductSummary
@@ -99,6 +106,8 @@ class CartResponse(BaseModel):
     items: list[CartItemResponse] = []
     total_items: int = 0
     distinct_items: int = 0
+    original_subtotal: float = 0.0
+    total_discount: float = 0.0
     subtotal: float = 0.0
     has_unavailable_items: bool = False
     created_at: datetime

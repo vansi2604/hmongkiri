@@ -39,8 +39,13 @@ export interface OrderItemResponse {
   product_slug: string | null;
   size: string | null;
   quantity: number;
+  original_unit_price?: number;
+  unit_discount_amount?: number;
+  discount_amount?: number;
   unit_price: number;
   subtotal: number;
+  promotion_id?: number | null;
+  promotion_name?: string | null;
 }
 
 export interface PaymentResponse {
@@ -72,6 +77,10 @@ export interface OrderResponse {
   customer_phone: string;
   shipping_address: string | null;
   order_type: OrderType;      // BUY | RENT | TAILOR
+  subtotal_amount?: number;   // Tổng gốc trước giảm (VNĐ)
+  discount_amount?: number;   // Tổng đã giảm (VNĐ)
+  promotion_id?: number | null;
+  promotion_name?: string | null;
   total_amount: number;       // VNĐ
   payment_method: PaymentMethod | string;
   payment_status: PaymentStatus | string;

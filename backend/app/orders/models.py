@@ -27,6 +27,15 @@ class Order(Base):
     customer_phone: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     shipping_address: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
+    subtotal_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    discount_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    promotion_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("promotions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    promotion_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
     total_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     status: Mapped[str] = mapped_column(String(30), default="PENDING", nullable=False, index=True)
 
@@ -132,8 +141,24 @@ class OrderItem(Base):
     product_slug: Mapped[Optional[str]] = mapped_column(String(220), nullable=True)
     size: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    original_unit_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    unit_discount_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    discount_amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     unit_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     subtotal: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    promotion_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("promotions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    promotion_target_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("promotion_targets.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    promotion_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
 
     order: Mapped["Order"] = relationship("Order", back_populates="items")
 

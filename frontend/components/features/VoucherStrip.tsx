@@ -1,24 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { formatVND } from "@/lib/utils";
 import { useSettings } from "@/contexts/settings-context";
 import type { Voucher } from "@/types/product";
 
-const VOUCHERS_LIST: Voucher[] = [
+const BASE_VOUCHERS: Voucher[] = [
   {
     id: "v-01",
     code: "HMOOB50K",
     discountText: "GIẢM 50.000₫",
     minSpend: 499000,
     expiry: "HSD: 30/11/2026",
-  },
-  {
-    id: "v-02",
-    code: "FREESHIP300K",
-    discountText: "FREESHIP 0Đ",
-    minSpend: 300000,
-    expiry: "HSD: Còn 5 ngày",
   },
   {
     id: "v-03",
@@ -40,6 +33,21 @@ export function VoucherStrip() {
   const { settings } = useSettings();
   const [claimedCodes, setClaimedCodes] = useState<string[]>([]);
 
+  const vouchers = useMemo(() => {
+    if (!settings.freeShippingEnabled) {
+      return BASE_VOUCHERS;
+    }
+    const threshold = settings.freeShippingThreshold;
+    const freeshipVoucher: Voucher = {
+      id: "v-freeship",
+      code: threshold > 0 ? `FREESHIP${Math.round(threshold / 1000)}K` : "FREESHIP0D",
+      discountText: "FREESHIP 0Đ",
+      minSpend: threshold,
+      expiry: "Đang áp dụng toàn quốc",
+    };
+    return [BASE_VOUCHERS[0], freeshipVoucher, ...BASE_VOUCHERS.slice(1)];
+  }, [settings.freeShippingEnabled, settings.freeShippingThreshold]);
+
   if (!settings.showVoucherStrip) {
     return null;
   }
@@ -55,14 +63,21 @@ export function VoucherStrip() {
       <div className="container mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-stone-900 flex items-center gap-1.5">
-            <span>🏷️</span> KHO MÃ GIẢM GIÁ & MIỄN PHÍ VẬN CHUYỂN
+            <span>🏷️</span>{" "}
+            {settings.freeShippingEnabled
+              ? "KHO MÃ GIẢM GIÁ & MIỄN PHÍ VẬN CHUYỂN"
+              : "KHO MÃ GIẢM GIÁ"}
           </h2>
           <span className="text-xs text-stone-500">Thu thập mã trước khi mua</span>
         </div>
 
         {/* Voucher Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {VOUCHERS_LIST.map((voucher) => {
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 ${
+            vouchers.length >= 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"
+          } gap-3`}
+        >
+          {vouchers.map((voucher) => {
             const isClaimed = claimedCodes.includes(voucher.code);
 
             return (
@@ -79,7 +94,9 @@ export function VoucherStrip() {
                     {voucher.discountText}
                   </span>
                   <span className="text-[11px] text-stone-500 block">
-                    Đơn tối thiểu {formatVND(voucher.minSpend)}
+                    {voucher.minSpend <= 0
+                      ? "Áp dụng mọi đơn hàng"
+                      : `Đơn tối thiểu ${formatVND(voucher.minSpend)}`}
                   </span>
                   <span className="text-[10px] text-amber-800 font-medium block mt-0.5">
                     {voucher.expiry}

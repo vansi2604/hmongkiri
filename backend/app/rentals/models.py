@@ -32,6 +32,21 @@ class RentalBooking(Base):
     end_date: Mapped[date] = mapped_column(Date, nullable=False)
     deposit_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     deposit_status: Mapped[str] = mapped_column(String(30), default="PENDING_DEPOSIT", nullable=False, index=True)
+    original_daily_price: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    discounted_daily_price: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    promotion_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("promotions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    promotion_target_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("promotion_targets.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    promotion_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
 
     order: Mapped["Order"] = relationship("Order", back_populates="rental_booking", lazy="joined")
     product: Mapped["Product"] = relationship("Product")
@@ -55,6 +70,10 @@ class RentalBooking(Base):
     @property
     def total_price(self) -> float:
         return float(self.order.total_amount) if self.order else 0.0
+
+    @property
+    def discount_amount(self) -> float:
+        return float(self.order.discount_amount) if self.order else 0.0
 
     @property
     def status(self) -> str:

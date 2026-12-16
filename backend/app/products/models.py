@@ -108,6 +108,36 @@ class Product(Base):
         """Chỉ nhận may đo theo yêu cầu nếu gắn danh mục CUSTOM_TAILOR và có giá trang phục > 0."""
         return "CUSTOM_TAILOR" in self.service_type_codes() and float(self.price or 0) > 0
 
+    @property
+    def sale_pricing(self):
+        cached = getattr(self, "_sale_pricing", None)
+        if cached is not None:
+            return cached
+        from app.promotions.schemas import ServicePricingInfo
+
+        base = float(round(float(self.price or 0.0), 0)) if self.is_for_sale else 0.0
+        return ServicePricingInfo(original_price=base, final_price=base)
+
+    @property
+    def rental_pricing(self):
+        cached = getattr(self, "_rental_pricing", None)
+        if cached is not None:
+            return cached
+        from app.promotions.schemas import ServicePricingInfo
+
+        base = float(round(float(self.rental_price_per_day or 0.0), 0)) if self.is_for_rent else 0.0
+        return ServicePricingInfo(original_price=base, final_price=base)
+
+    @property
+    def tailor_pricing(self):
+        cached = getattr(self, "_tailor_pricing", None)
+        if cached is not None:
+            return cached
+        from app.promotions.schemas import ServicePricingInfo
+
+        base = float(round(float(self.price or 0.0), 0)) if self.is_for_tailor else 0.0
+        return ServicePricingInfo(original_price=base, final_price=base)
+
 
 class ProductImage(Base):
     __tablename__ = "product_images"

@@ -28,6 +28,8 @@ export const productService = {
           ...(params?.include_inactive !== undefined
             ? { include_inactive: params.include_inactive }
             : {}),
+          ...(params?.on_sale !== undefined ? { on_sale: params.on_sale } : {}),
+          ...(params?.promotion_id !== undefined ? { promotion_id: params.promotion_id } : {}),
         },
       });
       return response.data || [];

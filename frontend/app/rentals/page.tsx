@@ -7,7 +7,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { productService } from "@/services/product.service";
 import { rentalService } from "@/services/rental.service";
 import { formatVND } from "@/lib/utils";
-import { canRentProduct, getProductImageUrl } from "@/utils/product.utils";
+import { canRentProduct, getProductImageUrl, getServicePricing } from "@/utils/product.utils";
 import { getErrorMessage } from "@/lib/errors";
 import type { Product } from "@/types/product";
 import type { RentalBookingResponse } from "@/types/rental";
@@ -100,8 +100,12 @@ export default function RentalsStorefrontPage() {
   };
 
   const days = calculateDays();
-  const rentalPricePerDay = selectedProduct?.rental_price_per_day || 0;
+  const selectedRentalPricing = getServicePricing(selectedProduct, "RENT");
+  const rentalPricePerDay = selectedRentalPricing.final_price;
+  const originalRentalPricePerDay = selectedRentalPricing.original_price;
+  const estimatedSubtotal = days * originalRentalPricePerDay;
   const estimatedTotal = days * rentalPricePerDay;
+  const estimatedDiscount = Math.max(0, estimatedSubtotal - estimatedTotal);
 
   // Kiểm tra lịch trống
   const handleCheckAvailability = async () => {
@@ -207,8 +211,14 @@ export default function RentalsStorefrontPage() {
               </strong>
             </p>
             <p className="text-xs text-stone-500">
-              Khoảng ngày: <strong>{createdBooking.start_date}</strong> đến <strong>{createdBooking.end_date}</strong> • Tổng chi phí ước tính:{" "}
+              Khoảng ngày: <strong>{createdBooking.start_date}</strong> đến <strong>{createdBooking.end_date}</strong> • Tổng chi phí thuê:{" "}
               <strong className="text-stone-900">{formatVND(createdBooking.total_price)}</strong>
+              {createdBooking.discount_amount && createdBooking.discount_amount > 0 ? (
+                <span className="text-emerald-700 font-semibold ml-1">
+                  (Đã giảm {formatVND(createdBooking.discount_amount)}
+                  {createdBooking.promotion_name ? ` - ${createdBooking.promotion_name}` : ""})
+                </span>
+              ) : null}
             </p>
 
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
@@ -260,7 +270,9 @@ export default function RentalsStorefrontPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-6">
-              {products.map((item) => (
+              {products.map((item) => {
+                const rentPricing = getServicePricing(item, "RENT");
+                return (
                 <div
                   key={item.id}
                   className="bg-white rounded-3xl border border-stone-200 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between group"
@@ -278,6 +290,11 @@ export default function RentalsStorefrontPage() {
                       <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-emerald-800/90 text-white font-bold text-[10px] tracking-wider uppercase shadow-xs">
                         Thuê theo ngày
                       </div>
+                      {rentPricing.is_on_sale && rentPricing.discount_percent > 0 && (
+                        <div className="absolute top-3 right-3 px-2 py-1 rounded-lg bg-amber-400 text-amber-950 font-black text-[11px] shadow-xs">
+                          -{rentPricing.discount_percent}%
+                        </div>
+                      )}
                     </div>
 
                     <div className="p-5 space-y-2">
@@ -288,13 +305,23 @@ export default function RentalsStorefrontPage() {
                         {item.description || "Set trang phục thổ cẩm đính chuỗi hạt cườm, khăn xếp và phụ kiện bạc H'Mông đi kèm trọn gói."}
                       </p>
 
-                      <div className="pt-2 flex items-baseline gap-1.5">
+                      <div className="pt-2 flex items-baseline gap-1.5 flex-wrap">
                         <span className="text-xs text-stone-400 font-medium">Giá thuê:</span>
                         <strong className="text-lg font-black text-emerald-800 font-serif">
-                          {formatVND(item.rental_price_per_day)}
+                          {formatVND(rentPricing.final_price)}
                         </strong>
                         <span className="text-xs text-stone-500">/ngày</span>
+                        {rentPricing.is_on_sale && rentPricing.original_price > rentPricing.final_price && (
+                          <span className="text-xs text-stone-400 line-through">
+                            {formatVND(rentPricing.original_price)}
+                          </span>
+                        )}
                       </div>
+                      {rentPricing.is_on_sale && rentPricing.promotion_name && (
+                        <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold">
+                          🏷️ {rentPricing.promotion_name}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -313,7 +340,8 @@ export default function RentalsStorefrontPage() {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -331,9 +359,22 @@ export default function RentalsStorefrontPage() {
                   <h3 className="text-base sm:text-lg font-serif font-black text-stone-900">
                     {selectedProduct.name}
                   </h3>
-                  <span className="text-xs text-emerald-700 font-bold">
-                    {formatVND(selectedProduct.rental_price_per_day)}/ngày
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs text-emerald-700 font-bold">
+                      {formatVND(rentalPricePerDay)}/ngày
+                    </span>
+                    {selectedRentalPricing.is_on_sale &&
+                      originalRentalPricePerDay > rentalPricePerDay && (
+                        <span className="text-[11px] text-stone-400 line-through">
+                          {formatVND(originalRentalPricePerDay)}/ngày
+                        </span>
+                      )}
+                    {selectedRentalPricing.is_on_sale && selectedRentalPricing.promotion_name && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold">
+                        -{selectedRentalPricing.discount_percent}% • {selectedRentalPricing.promotion_name}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -448,6 +489,12 @@ export default function RentalsStorefrontPage() {
                     <span>Đơn giá thuê:</span>
                     <span>{formatVND(rentalPricePerDay)} x {days} ngày</span>
                   </div>
+                  {estimatedDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-semibold">
+                      <span>Tiết kiệm khuyến mãi:</span>
+                      <span>-{formatVND(estimatedDiscount)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between font-bold text-stone-900">
                     <span>Tổng tiền thuê dự kiến:</span>
                     <span className="text-emerald-800 font-serif text-sm">

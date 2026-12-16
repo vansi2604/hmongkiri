@@ -3,6 +3,7 @@ from typing import List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.categories.schemas import ProductCategoryBrief
+from app.promotions.schemas import ServicePricingInfo
 
 
 class ProductImageResponse(BaseModel):
@@ -75,6 +76,9 @@ class ProductResponse(ProductBase):
     is_for_sale: bool = False
     is_for_rent: bool = False
     is_for_tailor: bool = False
+    sale_pricing: Optional[ServicePricingInfo] = None
+    rental_pricing: Optional[ServicePricingInfo] = None
+    tailor_pricing: Optional[ServicePricingInfo] = None
     created_at: datetime
     images: List[ProductImageResponse] = []
     categories: List[ProductCategoryBrief] = []

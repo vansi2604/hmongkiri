@@ -9,6 +9,11 @@ from app.categories.models import ProductCategoryLink
 from app.core.exceptions import BadRequestException, ForbiddenException, NotFoundException
 from app.orders.models import Order, Payment, Shipment
 from app.products.models import Product
+from app.promotions.pricing import (
+    consume_promotion_quota,
+    resolve_single_product_pricing,
+    restore_promotion_quota,
+)
 from app.tailors.models import TailorOrder
 from app.tailors.schemas import (
     TailorOrderCreate,
@@ -150,7 +155,14 @@ def create_tailor_order(
     product_name = product.name
     design_code = product.slug
     design_image_url = product.primary_image_url
-    total_amount = float(product.price)
+
+    tailor_pricing, target_id = resolve_single_product_pricing(db, product, "TAILOR", quantity=1)
+    if target_id is not None:
+        consume_promotion_quota(db, target_id, quantity=1)
+
+    original_price = float(tailor_pricing.original_price)
+    discount_amount = float(tailor_pricing.discount_amount)
+    total_amount = float(tailor_pricing.final_price)
 
     order = Order(
         order_code=generate_tailor_code(),
@@ -159,6 +171,10 @@ def create_tailor_order(
         customer_name=customer_name,
         customer_phone=customer_phone,
         shipping_address=customer_address.strip(),
+        subtotal_amount=original_price,
+        discount_amount=discount_amount,
+        promotion_id=tailor_pricing.promotion_id,
+        promotion_name=tailor_pricing.promotion_name,
         total_amount=total_amount,
         status="PENDING_PAYMENT",
         notes=order_in.notes,
@@ -182,6 +198,11 @@ def create_tailor_order(
         design_code=design_code,
         design_image_url=design_image_url,
         measurements=measurements_data,
+        original_price=original_price,
+        discount_amount=discount_amount,
+        promotion_id=tailor_pricing.promotion_id,
+        promotion_target_id=target_id,
+        promotion_name=tailor_pricing.promotion_name,
     )
     db.add(tailor_order)
     db.commit()
@@ -369,6 +390,10 @@ def update_tailor_order(
         )
 
     if update_in.estimated_price is not None:
+        order.original_price = update_in.estimated_price
+        order.discount_amount = 0.0
+        root_order.subtotal_amount = update_in.estimated_price
+        root_order.discount_amount = 0.0
         root_order.total_amount = update_in.estimated_price
         full_payment = _get_or_create_tailor_payment(root_order, payment_type="FULL")
         if full_payment.status in {"UNPAID", "PENDING_VERIFICATION"}:
@@ -474,6 +499,8 @@ def update_tailor_order(
             if not shipment.delivered_at:
                 shipment.delivered_at = datetime.now(timezone.utc)
 
+        if upper_status == "CANCELLED" and root_order.status != "CANCELLED":
+            restore_promotion_quota(db, order.promotion_target_id, quantity=1)
         root_order.status = upper_status
 
     root_order.updated_at = datetime.now(timezone.utc)
@@ -518,6 +545,7 @@ def cancel_tailor_order(
         if pay.status == "PAID":
             pay.status = "REFUNDED"
 
+    restore_promotion_quota(db, order.promotion_target_id, quantity=1)
     root_order.status = "CANCELLED"
     root_order.updated_at = datetime.now(timezone.utc)
     db.commit()

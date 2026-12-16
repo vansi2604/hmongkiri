@@ -1,4 +1,5 @@
 import { getImageUrl } from "@/lib/api-client";
+import { formatVND } from "@/lib/utils";
 import type { SiteSettingCreatePayload, SiteSettingResponse } from "@/types/site-settings";
 
 export interface SocialLinks {
@@ -31,6 +32,7 @@ export const MAX_HOMEPAGE_SLIDE_BANNERS = 6;
 export const DEFAULT_HOMEPAGE_SLIDE_INTERVAL_MS = 4000;
 export const MIN_HOMEPAGE_SLIDE_INTERVAL_MS = 2000;
 export const MAX_HOMEPAGE_SLIDE_INTERVAL_MS = 10000;
+export const DEFAULT_FREE_SHIPPING_THRESHOLD = 300000;
 
 /**
  * Cấu hình tập trung các biến cài đặt giao diện & hệ thống của cửa hàng.
@@ -45,6 +47,10 @@ export interface SiteSettings {
   showTrustBadgesStrip: boolean;
   /** Bật / tắt khối Kho Mã Giảm Giá & Miễn Phí Vận Chuyển (VoucherStrip) */
   showVoucherStrip: boolean;
+  /** Bật / tắt chính sách & quảng cáo Miễn phí vận chuyển trên toàn website */
+  freeShippingEnabled: boolean;
+  /** Ngưỡng giá trị đơn hàng tối thiểu (VNĐ) để được miễn phí vận chuyển (0 = mọi đơn) */
+  freeShippingThreshold: number;
   /** Chế độ bảo trì trang bán hàng (chỉ Admin chủ động bật/tắt) */
   maintenanceMode: boolean;
   /** Chế độ hiển thị Banner trang chủ (chỉ bật 1 trong 3 hoặc 'none' để ẩn) */
@@ -85,6 +91,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   showSearchSuggestions: true,
   showTrustBadgesStrip: true,
   showVoucherStrip: true,
+  freeShippingEnabled: true,
+  freeShippingThreshold: DEFAULT_FREE_SHIPPING_THRESHOLD,
   maintenanceMode: false,
   homepageBannerMode: "classic",
   homepageSlideBanners: [],
@@ -108,6 +116,7 @@ export type BooleanSettingKey =
   | "showSearchSuggestions"
   | "showTrustBadgesStrip"
   | "showVoucherStrip"
+  | "freeShippingEnabled"
   | "maintenanceMode";
 
 export type ImageSettingKey = "logoUrl" | "faviconUrl" | "homepageBannerUrl";
@@ -140,6 +149,14 @@ export const SITE_SETTING_META: Record<
   showVoucherStrip: {
     settingType: "BOOLEAN",
     description: "Bật / tắt khối Kho Mã Giảm Giá & Miễn Phí Vận Chuyển (VoucherStrip)",
+  },
+  freeShippingEnabled: {
+    settingType: "BOOLEAN",
+    description: "Bật / tắt chính sách và toàn bộ quảng cáo Miễn phí vận chuyển trên website",
+  },
+  freeShippingThreshold: {
+    settingType: "NUMBER",
+    description: "Ngưỡng giá trị đơn hàng tối thiểu (VNĐ) để được miễn phí vận chuyển",
   },
   maintenanceMode: {
     settingType: "BOOLEAN",
@@ -374,6 +391,31 @@ export function parseHomepageSlideBanners(value: unknown): string[] {
   return cleaned;
 }
 
+export function parseFreeShippingThreshold(value: unknown): number {
+  const num =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number(value.trim())
+        : NaN;
+  if (!Number.isFinite(num) || num < 0) {
+    return DEFAULT_FREE_SHIPPING_THRESHOLD;
+  }
+  return Math.round(num);
+}
+
+export function formatFreeShippingThresholdLabel(threshold: number): string {
+  const safe = parseFreeShippingThreshold(threshold);
+  if (safe <= 0) return "mọi đơn hàng";
+  return `đơn từ ${formatVND(safe)}`;
+}
+
+export function formatFreeShippingShortLabel(threshold: number): string {
+  const safe = parseFreeShippingThreshold(threshold);
+  if (safe <= 0) return "Mọi đơn hàng";
+  return `Đơn từ ${formatVND(safe)}`;
+}
+
 export function parseHomepageSlideInterval(value: unknown): number {
   const num =
     typeof value === "number"
@@ -491,6 +533,8 @@ export function mergeSiteSettings(
       merged.homepageSlideBanners = parseHomepageSlideBanners(rawVal);
     } else if (key === "homepageSlideIntervalMs") {
       merged.homepageSlideIntervalMs = parseHomepageSlideInterval(rawVal);
+    } else if (key === "freeShippingThreshold") {
+      merged.freeShippingThreshold = parseFreeShippingThreshold(rawVal);
     } else if (meta.settingType === "BOOLEAN") {
       const boolKey = key as BooleanSettingKey;
       merged[boolKey] = parseBooleanValue(rawVal, DEFAULT_SITE_SETTINGS[boolKey]);

@@ -70,6 +70,10 @@ class TailorOrderResponse(BaseModel):
     notes: Optional[str] = None
     total_amount: float = 0.0
     estimated_price: float
+    original_price: float = 0.0
+    discount_amount: float = 0.0
+    promotion_id: Optional[int] = None
+    promotion_name: Optional[str] = None
     payment_method: str = "BANK_TRANSFER"
     payment_status: str = "UNPAID"
     payment_proof_url: Optional[str] = None

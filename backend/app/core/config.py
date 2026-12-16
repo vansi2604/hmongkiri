@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     # 3. CƠ SỞ DỮ LIỆU (Database Configuration)
     # ==============================================================================
     database_url: str = Field(
-        default="sqlite:///./hmong_fashion.db",
+        default="sqlite:///./hmongkiri.db",
         description="Chuỗi kết nối database (SQLite cho local dev, PostgreSQL/MySQL cho production)",
     )
     db_echo: bool = Field(default=False, description="In câu lệnh SQL ra console terminal")

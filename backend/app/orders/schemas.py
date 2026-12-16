@@ -10,8 +10,13 @@ class OrderItemResponse(BaseModel):
     product_slug: Optional[str] = None
     size: Optional[str] = None
     quantity: int
+    original_unit_price: float = 0.0
+    unit_discount_amount: float = 0.0
+    discount_amount: float = 0.0
     unit_price: float
     subtotal: float
+    promotion_id: Optional[int] = None
+    promotion_name: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -67,6 +72,10 @@ class OrderResponse(BaseModel):
     customer_phone: str
     shipping_address: Optional[str] = None
     order_type: str
+    subtotal_amount: float = 0.0
+    discount_amount: float = 0.0
+    promotion_id: Optional[int] = None
+    promotion_name: Optional[str] = None
     total_amount: float
     payment_method: str
     payment_status: str

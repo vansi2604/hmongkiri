@@ -14,6 +14,7 @@ import { MediaFile, MediaFolder, MediaType } from "@/types/media";
 import { SettingsToolbar } from "@/components/settings/SettingsToolbar";
 import { BrandingSection } from "@/components/settings/BrandingSection";
 import { StorefrontSections } from "@/components/settings/StorefrontSections";
+import { ShippingSettingsSection } from "@/components/settings/ShippingSettingsSection";
 import { SearchSuggestionsSection } from "@/components/settings/SearchSuggestionsSection";
 import { SocialLinksSection } from "@/components/settings/SocialLinksSection";
 import { BusinessInfoSection } from "@/components/settings/BusinessInfoSection";
@@ -285,6 +286,21 @@ export default function DashboardSettingsPage() {
         onChangeBannerUrl={(nextUrl) => handleChangeField("homepageBannerUrl", nextUrl)}
         onOpenMediaPicker={setMediaPickerTarget}
         onValidationError={(message) => setNotice({ type: "error", text: message })}
+      />
+
+      <ShippingSettingsSection
+        draftSettings={draftSettings}
+        savedSettings={savedSettings}
+        onToggleEnabled={(nextEnabled) => {
+          handleChangeField("freeShippingEnabled", nextEnabled);
+          setNotice({
+            type: "info",
+            text: `Đã ${nextEnabled ? "bật" : "tắt"} chính sách Miễn phí vận chuyển trong bản nháp. Bấm "Apply Setting" để áp dụng.`,
+          });
+        }}
+        onChangeThreshold={(nextThreshold) =>
+          handleChangeField("freeShippingThreshold", nextThreshold)
+        }
       />
 
       <SearchSuggestionsSection

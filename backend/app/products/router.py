@@ -73,6 +73,8 @@ def list_products(
         description="Nếu true sẽ trả về cả sản phẩm đang mở bán và đã tạm ẩn (yêu cầu Admin/Staff)",
     ),
     search: Optional[str] = Query(None, description="Tìm kiếm theo tên sản phẩm"),
+    on_sale: Optional[bool] = Query(None, description="Lọc sản phẩm đang có khuyến mãi hiệu lực"),
+    promotion_id: Optional[int] = Query(None, description="Lọc sản phẩm đang áp dụng theo ID chiến dịch"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     current_user: Optional[User] = Depends(get_optional_current_user),
@@ -100,6 +102,8 @@ def list_products(
         include_children=include_children,
         is_active=effective_is_active,
         search=search,
+        on_sale=on_sale,
+        promotion_id=promotion_id,
         skip=skip,
         limit=limit,
     )

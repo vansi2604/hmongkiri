@@ -45,6 +45,11 @@ class RentalBookingResponse(BaseModel):
     start_date: date
     end_date: date
     total_price: float
+    original_daily_price: float = 0.0
+    discounted_daily_price: float = 0.0
+    discount_amount: float = 0.0
+    promotion_id: Optional[int] = None
+    promotion_name: Optional[str] = None
     deposit_amount: float
     deposit_status: str = "PENDING_DEPOSIT"
     status: str

@@ -7,7 +7,7 @@ import { tailorService } from "@/services/tailor.service";
 import { productService } from "@/services/product.service";
 import { getErrorMessage } from "@/lib/errors";
 import { formatVND } from "@/lib/utils";
-import { canTailorProduct, getProductImageUrl } from "@/utils/product.utils";
+import { canTailorProduct, getProductImageUrl, getServicePricing } from "@/utils/product.utils";
 import type { Product } from "@/types/product";
 import type { TailorOrderResponse, TailorPaymentMethod } from "@/types/tailor";
 
@@ -270,9 +270,22 @@ export default function TailorBookingPage() {
               </div>
               <div className="flex justify-between gap-4">
                 <span className="text-stone-500">Giá trang phục (Thanh toán trước):</span>
-                <span className="font-black text-rose-700 text-sm">
-                  {formatVND(createdOrder.total_amount)}
-                </span>
+                <div className="text-right">
+                  {createdOrder.discount_amount && createdOrder.discount_amount > 0 ? (
+                    <span className="text-stone-400 line-through mr-1.5">
+                      {formatVND(createdOrder.original_price ?? createdOrder.total_amount)}
+                    </span>
+                  ) : null}
+                  <span className="font-black text-rose-700 text-sm">
+                    {formatVND(createdOrder.total_amount)}
+                  </span>
+                  {createdOrder.discount_amount && createdOrder.discount_amount > 0 ? (
+                    <span className="block text-[11px] text-emerald-700 font-semibold">
+                      Đã giảm {formatVND(createdOrder.discount_amount)}
+                      {createdOrder.promotion_name ? ` (${createdOrder.promotion_name})` : ""}
+                    </span>
+                  ) : null}
+                </div>
               </div>
               <div className="flex justify-between gap-4">
                 <span className="text-stone-500">Trạng thái thanh toán:</span>
@@ -435,6 +448,7 @@ export default function TailorBookingPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   {tailorProducts.map((item) => {
                     const isSelected = selectedProductId === Number(item.id);
+                    const tailorPricing = getServicePricing(item, "TAILOR");
                     return (
                       <div
                         key={item.id}
@@ -451,6 +465,11 @@ export default function TailorBookingPage() {
                             alt={item.name}
                             className="w-full h-full object-cover"
                           />
+                          {tailorPricing.is_on_sale && tailorPricing.discount_percent > 0 && (
+                            <div className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-amber-400 text-amber-950 font-black text-[10px]">
+                              -{tailorPricing.discount_percent}%
+                            </div>
+                          )}
                           {isSelected && (
                             <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-amber-700 text-white flex items-center justify-center text-xs font-bold shadow-xs">
                               ✓
@@ -466,9 +485,22 @@ export default function TailorBookingPage() {
                               {item.description}
                             </p>
                           )}
-                          <span className="font-black text-rose-700 text-xs sm:text-sm block mt-1.5">
-                            {formatVND(item.price)}
-                          </span>
+                          <div className="flex items-baseline gap-1.5 flex-wrap mt-1.5">
+                            <span className="font-black text-rose-700 text-xs sm:text-sm">
+                              {formatVND(tailorPricing.final_price)}
+                            </span>
+                            {tailorPricing.is_on_sale &&
+                              tailorPricing.original_price > tailorPricing.final_price && (
+                                <span className="text-[11px] text-stone-400 line-through">
+                                  {formatVND(tailorPricing.original_price)}
+                                </span>
+                              )}
+                          </div>
+                          {tailorPricing.is_on_sale && tailorPricing.promotion_name && (
+                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-semibold line-clamp-1">
+                              🏷️ {tailorPricing.promotion_name}
+                            </span>
+                          )}
                         </div>
                       </div>
                     );

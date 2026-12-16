@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
-from sqlalchemy import ForeignKey, Integer, JSON, String
+from sqlalchemy import Float, ForeignKey, Integer, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
@@ -32,6 +32,21 @@ class TailorOrder(Base):
     design_code: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     design_image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     measurements: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    original_price: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    discount_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    promotion_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("promotions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    promotion_target_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("promotion_targets.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    promotion_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
 
     order: Mapped["Order"] = relationship("Order", back_populates="tailor_order", lazy="joined")
     product: Mapped[Optional["Product"]] = relationship("Product")

@@ -539,4 +539,72 @@ def test_search_suggestions_staff_and_admin_access(settings_client):
     ]
 
 
+def test_freeship_settings_validation_and_public_read(settings_client):
+    client = settings_client["client"]
+    admin_headers = _auth_header(settings_client["admin_token"])
+
+    # Negative threshold -> 422 on bulk upsert / create
+    bad_res = client.put(
+        "/api/v1/site-settings/bulk",
+        headers=admin_headers,
+        json={
+            "items": [
+                {
+                    "setting_key": "freeShippingThreshold",
+                    "setting_value": "-1000",
+                    "setting_type": "NUMBER",
+                }
+            ]
+        },
+    )
+    assert bad_res.status_code == 422
+
+    # Valid freeship settings saved & returned with parsed types via /public
+    ok_res = client.put(
+        "/api/v1/site-settings/bulk",
+        headers=admin_headers,
+        json={
+            "items": [
+                {
+                    "setting_key": "freeShippingEnabled",
+                    "setting_value": "true",
+                    "setting_type": "BOOLEAN",
+                },
+                {
+                    "setting_key": "freeShippingThreshold",
+                    "setting_value": "500000",
+                    "setting_type": "NUMBER",
+                },
+            ]
+        },
+    )
+    assert ok_res.status_code == 200
+
+    pub_1 = client.get("/api/v1/site-settings/public")
+    assert pub_1.status_code == 200
+    assert pub_1.json()["settings"]["freeShippingEnabled"] is True
+    assert pub_1.json()["settings"]["freeShippingThreshold"] == 500000
+
+    # Turn off freeship -> /public reflects false immediately
+    off_res = client.put(
+        "/api/v1/site-settings/bulk",
+        headers=admin_headers,
+        json={
+            "items": [
+                {
+                    "setting_key": "freeShippingEnabled",
+                    "setting_value": "false",
+                    "setting_type": "BOOLEAN",
+                }
+            ]
+        },
+    )
+    assert off_res.status_code == 200
+
+    pub_2 = client.get("/api/v1/site-settings/public")
+    assert pub_2.status_code == 200
+    assert pub_2.json()["settings"]["freeShippingEnabled"] is False
+    assert pub_2.json()["settings"]["freeShippingThreshold"] == 500000
+
+
 

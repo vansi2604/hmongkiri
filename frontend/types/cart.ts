@@ -1,4 +1,5 @@
 import type { PaymentMethod } from '@/types/order';
+import type { ServicePricingInfo } from '@/types/promotion';
 
 export interface CartProductSummary {
   id: number;
@@ -13,6 +14,7 @@ export interface CartProductSummary {
   is_for_sale?: boolean;
   is_for_rent?: boolean;
   is_for_tailor?: boolean;
+  sale_pricing?: ServicePricingInfo | null;
 }
 
 export interface CartItemResponse {
@@ -21,8 +23,12 @@ export interface CartItemResponse {
   product_id: number;
   size?: string | null;
   quantity: number;
+  original_unit_price?: number;
+  unit_discount_amount?: number;
   unit_price: number;
   subtotal: number;
+  promotion_id?: number | null;
+  promotion_name?: string | null;
   is_available: boolean;
   unavailable_reason?: string | null;
   product: CartProductSummary;
@@ -37,6 +43,8 @@ export interface CartResponse {
   items: CartItemResponse[];
   total_items: number;
   distinct_items: number;
+  original_subtotal?: number;
+  total_discount?: number;
   subtotal: number;
   has_unavailable_items: boolean;
   created_at: string;

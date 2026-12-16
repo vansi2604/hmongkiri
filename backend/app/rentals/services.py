@@ -16,6 +16,11 @@ from app.core.exceptions import (
 from app.core.redis import get_redis
 from app.orders.models import Order, Payment
 from app.products.models import Product
+from app.promotions.pricing import (
+    consume_promotion_quota,
+    resolve_single_product_pricing,
+    restore_promotion_quota,
+)
 from app.rentals.models import RentalBooking
 from app.rentals.schemas import RentalBookingCreate, RentalBookingUpdateStatus
 
@@ -174,11 +179,15 @@ def create_rental_booking(
         )
 
     days = (booking_in.end_date - booking_in.start_date).days + 1
-    total_price = (
-        booking_in.total_price
-        if (booking_in.total_price and booking_in.total_price > 0)
-        else float(days * product.rental_price_per_day)
-    )
+    rental_pricing, target_id = resolve_single_product_pricing(db, product, "RENT", quantity=1)
+    if target_id is not None:
+        consume_promotion_quota(db, target_id, quantity=1)
+
+    original_daily = float(rental_pricing.original_price)
+    discounted_daily = float(rental_pricing.final_price)
+    subtotal_price = float(round(days * original_daily, 0))
+    total_price = float(round(days * discounted_daily, 0))
+    discount_total = max(0.0, float(round(subtotal_price - total_price, 0)))
     deposit_amount = float(booking_in.deposit_amount or 0.0)
 
     order = Order(
@@ -188,6 +197,10 @@ def create_rental_booking(
         customer_name=customer_name,
         customer_phone=customer_phone,
         shipping_address=customer_address,
+        subtotal_amount=subtotal_price,
+        discount_amount=discount_total,
+        promotion_id=rental_pricing.promotion_id,
+        promotion_name=rental_pricing.promotion_name,
         total_amount=total_price,
         status="PENDING",
     )
@@ -201,6 +214,11 @@ def create_rental_booking(
         end_date=booking_in.end_date,
         deposit_amount=deposit_amount,
         deposit_status="PENDING_DEPOSIT",
+        original_daily_price=original_daily,
+        discounted_daily_price=discounted_daily,
+        promotion_id=rental_pricing.promotion_id,
+        promotion_target_id=target_id,
+        promotion_name=rental_pricing.promotion_name,
     )
     db.add(booking)
     _sync_rental_deposit_payment(order, deposit_amount=deposit_amount, deposit_status="PENDING_DEPOSIT")
@@ -294,6 +312,8 @@ def update_rental_booking(
                     message="Khoảng ngày này đã hết số lượng trang phục khả dụng để xác nhận thêm lịch thuê.",
                     error_code="RENTAL_SCHEDULE_CONFLICT",
                 )
+        if upper_st == "CANCELLED" and order.status != "CANCELLED":
+            restore_promotion_quota(db, booking.promotion_target_id, quantity=1)
         order.status = upper_st
 
     if update_in.deposit_status:
@@ -346,6 +366,8 @@ def cancel_rental_booking(
             error_code="RENTAL_CANNOT_BE_CANCELLED",
         )
 
+    if order.status != "CANCELLED":
+        restore_promotion_quota(db, booking.promotion_target_id, quantity=1)
     order.status = "CANCELLED"
     order.updated_at = datetime.now(timezone.utc)
     db.commit()

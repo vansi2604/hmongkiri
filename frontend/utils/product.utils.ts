@@ -1,4 +1,5 @@
 import { Product, ProductCategory } from '@/types/product';
+import type { ServicePricingInfo } from '@/types/promotion';
 import { BACKEND_SERVER_URL } from '@/lib/api-client';
 
 /**
@@ -136,6 +137,64 @@ export const canTailorProduct = (product?: Partial<Product> | null): boolean => 
   if (typeof product.is_for_tailor === 'boolean') return product.is_for_tailor;
   const codes = getProductServiceCodes(product);
   return codes.includes('CUSTOM_TAILOR') && (product.price ?? 0) > 0;
+};
+
+/**
+ * Chuẩn hóa thông tin giá trước/sau giảm theo dịch vụ ('BUY' | 'RENT' | 'TAILOR').
+ * Ưu tiên dữ liệu `*_pricing` từ Backend, fallback sang trường giá gốc nếu chưa có.
+ */
+export const getServicePricing = (
+  product?: Partial<Product> | null,
+  mode: 'BUY' | 'RENT' | 'TAILOR' = 'BUY'
+): ServicePricingInfo => {
+  if (!product) {
+    return {
+      original_price: 0,
+      final_price: 0,
+      discount_amount: 0,
+      discount_percent: 0,
+      is_on_sale: false,
+      promotion_id: null,
+      promotion_name: null,
+      promo_type: null,
+      promotion_end_at: null,
+    };
+  }
+
+  const serverPricing =
+    mode === 'RENT'
+      ? product.rental_pricing
+      : mode === 'TAILOR'
+        ? product.tailor_pricing
+        : product.sale_pricing;
+
+  if (serverPricing) {
+    return serverPricing;
+  }
+
+  const rawBase =
+    mode === 'RENT' ? Number(product.rental_price_per_day ?? 0) : Number(product.price ?? 0);
+  const legacyOriginal =
+    mode === 'BUY' && product.originalPrice && product.originalPrice > rawBase
+      ? Number(product.originalPrice)
+      : rawBase;
+  const discountAmount = Math.max(0, legacyOriginal - rawBase);
+  const discountPercent =
+    legacyOriginal > 0 && discountAmount > 0
+      ? Math.round((discountAmount / legacyOriginal) * 100)
+      : Number(product.discountPercent ?? 0);
+
+  return {
+    original_price: legacyOriginal,
+    final_price: rawBase,
+    discount_amount: discountAmount,
+    discount_percent: discountPercent,
+    is_on_sale: discountPercent > 0 && discountAmount > 0,
+    promotion_id: null,
+    promotion_name: null,
+    promo_type: null,
+    promotion_end_at: null,
+  };
 };
 
 /**

@@ -55,6 +55,10 @@ export interface TailorOrderResponse {
   notes: string | null;
   total_amount: number;
   estimated_price: number;
+  original_price?: number;
+  discount_amount?: number;
+  promotion_id?: number | null;
+  promotion_name?: string | null;
   payment_method: TailorPaymentMethod | string;
   payment_status: TailorPaymentStatus | string;
   payment_proof_url: string | null;

@@ -8,11 +8,11 @@ import {
   DEFAULT_HOMEPAGE_SLIDE_INTERVAL_MS,
   DEFAULT_SITE_SETTINGS,
   buildYouTubeHeroEmbedUrl,
+  formatFreeShippingShortLabel,
   resolveSiteImageUrl,
 } from "@/config/site-settings";
 
-const SERVICE_GUARANTEES = [
-  { icon: "🚚", title: "Miễn Phí Vận Chuyển", desc: "Đơn từ 300.000₫" },
+const BASE_SERVICE_GUARANTEES = [
   { icon: "🛡️", title: "Đổi Trả 7 Ngày", desc: "Miễn phí nếu lỗi sản phẩm" },
   { icon: "✦", title: "100% Vải Lanh Dệt Tay", desc: "Nhuộm chàm tự nhiên" },
   { icon: "🏷️", title: "Voucher Độc Quyền", desc: "Giảm đến 100K cho thành viên" },
@@ -306,6 +306,20 @@ export function HeroMarketplace() {
   const shouldRenderBanner = bannerMode !== "none";
   const shouldRenderTrustBadges = isLoaded && settings.showTrustBadgesStrip;
 
+  const serviceGuarantees = useMemo(() => {
+    if (!settings.freeShippingEnabled) {
+      return BASE_SERVICE_GUARANTEES;
+    }
+    return [
+      {
+        icon: "🚚",
+        title: "Miễn Phí Vận Chuyển",
+        desc: formatFreeShippingShortLabel(settings.freeShippingThreshold),
+      },
+      ...BASE_SERVICE_GUARANTEES,
+    ];
+  }, [settings.freeShippingEnabled, settings.freeShippingThreshold]);
+
   if (isLoaded && !shouldRenderBanner && !shouldRenderTrustBadges) {
     return null;
   }
@@ -339,9 +353,11 @@ export function HeroMarketplace() {
           <div
             className={`${
               shouldRenderBanner || !isLoaded ? "mt-4" : ""
-            } bg-white rounded-xl p-3 sm:p-4 border border-stone-200 shadow-xs grid grid-cols-2 md:grid-cols-5 gap-3 sm:gap-4`}
+            } bg-white rounded-xl p-3 sm:p-4 border border-stone-200 shadow-xs grid grid-cols-2 ${
+              serviceGuarantees.length === 5 ? "md:grid-cols-5" : "md:grid-cols-4"
+            } gap-3 sm:gap-4`}
           >
-            {SERVICE_GUARANTEES.map((item, index) => (
+            {serviceGuarantees.map((item, index) => (
               <div key={index} className="flex items-center gap-2.5">
                 <span className="text-2xl">{item.icon}</span>
                 <div className="leading-tight">

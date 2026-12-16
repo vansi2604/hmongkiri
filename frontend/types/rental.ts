@@ -25,6 +25,11 @@ export interface RentalBookingResponse {
   start_date: string;          // "YYYY-MM-DD"
   end_date: string;            // "YYYY-MM-DD"
   total_price: number;         // Tổng chi phí thuê (VNĐ)
+  original_daily_price?: number;
+  discounted_daily_price?: number;
+  discount_amount?: number;
+  promotion_id?: number | null;
+  promotion_name?: string | null;
   deposit_amount: number;      // Tiền đặt cọc trang phục (VNĐ)
   deposit_status: DepositStatus;
   status: RentalStatus;

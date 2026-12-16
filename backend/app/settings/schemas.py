@@ -44,6 +44,7 @@ def _validate_setting_type_value(value: str | None) -> str | None:
 def validate_setting_value_for_type(
     setting_type: str | None,
     setting_value: str | None,
+    setting_key: str | None = None,
 ) -> None:
     """Kiểm tra tính hợp lệ của setting_value theo setting_type."""
     if setting_value is None:
@@ -61,6 +62,8 @@ def validate_setting_value_for_type(
             raise ValueError("Giá trị NUMBER phải là số hợp lệ.") from exc
         if not math.isfinite(num):
             raise ValueError("Giá trị NUMBER không hợp lệ.")
+        if setting_key == "freeShippingThreshold" and num < 0:
+            raise ValueError("Ngưỡng miễn phí vận chuyển (freeShippingThreshold) không được âm.")
     elif normalized_type == "JSON":
         try:
             json.loads(setting_value)
@@ -102,7 +105,11 @@ class SiteSettingBase(BaseModel):
 class SiteSettingCreate(SiteSettingBase):
     @model_validator(mode="after")
     def validate_typed_value(self) -> "SiteSettingCreate":
-        validate_setting_value_for_type(self.setting_type, self.setting_value)
+        validate_setting_value_for_type(
+            self.setting_type,
+            self.setting_value,
+            setting_key=self.setting_key,
+        )
         return self
 
 

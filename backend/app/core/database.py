@@ -267,12 +267,89 @@ def _migrate_product_images(target_engine, is_sqlite: bool) -> None:
             )
 
 
+def _migrate_promotions_and_order_snapshots(target_engine, is_sqlite: bool) -> None:
+    """Bổ sung các cột snapshot khuyến mãi cho `orders`, `order_items`, `rental_bookings`, `tailor_orders`."""
+    snapshot_columns = {
+        "orders": [
+            ("subtotal_amount", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("discount_amount", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("promotion_id", "INTEGER"),
+            ("promotion_name", "VARCHAR(150)"),
+        ],
+        "order_items": [
+            ("original_unit_price", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("unit_discount_amount", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("discount_amount", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("promotion_id", "INTEGER"),
+            ("promotion_target_id", "INTEGER"),
+            ("promotion_name", "VARCHAR(150)"),
+        ],
+        "rental_bookings": [
+            ("original_daily_price", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("discounted_daily_price", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("promotion_id", "INTEGER"),
+            ("promotion_target_id", "INTEGER"),
+            ("promotion_name", "VARCHAR(150)"),
+        ],
+        "tailor_orders": [
+            ("original_price", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("discount_amount", "FLOAT NOT NULL DEFAULT 0.0"),
+            ("promotion_id", "INTEGER"),
+            ("promotion_target_id", "INTEGER"),
+            ("promotion_name", "VARCHAR(150)"),
+        ],
+    }
+
+    with target_engine.begin() as conn:
+        for table_name, columns in snapshot_columns.items():
+            if is_sqlite:
+                existing = {
+                    row[1]
+                    for row in conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
+                }
+                if not existing:
+                    continue
+                for col_name, col_def in columns:
+                    if col_name not in existing:
+                        conn.execute(
+                            text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}")
+                        )
+            else:
+                for col_name, col_def in columns:
+                    conn.execute(
+                        text(
+                            f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {col_def}"
+                        )
+                    )
+
+        # Backfill đơn cũ chưa có snapshot giá gốc
+        conn.execute(
+            text(
+                """
+                UPDATE orders
+                SET subtotal_amount = total_amount
+                WHERE subtotal_amount = 0 AND total_amount > 0 AND discount_amount = 0
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                UPDATE order_items
+                SET original_unit_price = unit_price
+                WHERE original_unit_price = 0 AND unit_price > 0 AND unit_discount_amount = 0
+                """
+            )
+        )
+
+
 def init_db() -> None:
     """Tự động khởi tạo bảng và migrate cột bổ sung nhẹ cho SQLite khi dev."""
     Base.metadata.create_all(bind=engine)
     if settings.database_url.startswith("sqlite"):
         _migrate_sqlite_products_category(engine)
         _migrate_product_images(engine, is_sqlite=True)
+        _migrate_promotions_and_order_snapshots(engine, is_sqlite=True)
         with engine.begin() as conn:
             try:
                 # 1. Migrate media_files
@@ -295,6 +372,7 @@ def init_db() -> None:
                 pass
     elif settings.database_url.startswith("postgresql"):
         _migrate_product_images(engine, is_sqlite=False)
+        _migrate_promotions_and_order_snapshots(engine, is_sqlite=False)
         with engine.begin() as conn:
             row = conn.execute(
                 text(
